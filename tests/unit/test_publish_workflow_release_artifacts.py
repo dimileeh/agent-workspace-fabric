@@ -75,7 +75,7 @@ def _uploaded_paths(job: dict[str, Any]) -> set[str]:
     ("action", "ref"),
     [
         ("actions/checkout", "v7"),
-        ("astral-sh/setup-uv", "v10.4.0"),
+        ("astral-sh/setup-uv", "v10"),
         ("actions/upload-artifact", "v7"),
         ("actions/download-artifact", "v8"),
         ("pypa/gh-action-pypi-publish", "release/v1"),
@@ -116,6 +116,29 @@ def test_publish_workflow_all_external_actions_are_sha_pinned() -> None:
             f"External action in line '{line.strip()}' is not pinned to a "
             "40-char SHA with a '# <ref>' comment"
         )
+
+
+@pytest.mark.unit
+def test_publish_workflow_all_external_actions_have_exact_version_comments() -> None:
+    """Dependabot leaves bare-major comments unchanged, so a major bump can pass the
+    major-version guard with a stale label. setup-node was labelled v6 while pinned to v7.1.0.
+    """
+    text = PUBLISH_WORKFLOW_PATH.read_text(encoding="utf-8")
+    uses_lines = list(
+        re.finditer(r"^[ \t]*(?:-[ \t]*)?uses:[ \t]*(?!\./)(\S+)(.*)", text, re.MULTILINE)
+    )
+    assert uses_lines, "No external uses: entries found in publish.yml"
+
+    allowed_refs = {"pypa/gh-action-pypi-publish": "release/v1"}
+    invalid_lines = []
+    for match in uses_lines:
+        allowed_ref = allowed_refs.get(_action_name(match[1]))
+        expected_ref = re.escape(allowed_ref) if allowed_ref else r"v[0-9]+\.[0-9]+\.[0-9]+"
+        if not re.fullmatch(rf"#[ \t]*{expected_ref}", match[2].strip()):
+            invalid_lines.append(match[0].strip())
+    assert not invalid_lines, "Expected exact release tag comments in publish.yml:\n" + "\n".join(
+        invalid_lines
+    )
 
 
 @pytest.mark.unit
