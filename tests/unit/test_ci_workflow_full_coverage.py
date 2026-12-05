@@ -457,10 +457,10 @@ def test_required_ci_gate_rolls_up_full_coverage_and_required_jobs() -> None:
     ("action", "ref"),
     [
         ("actions/checkout", "v7"),
-        ("astral-sh/setup-uv", "v10.4.0"),
+        ("astral-sh/setup-uv", "v10"),
         ("actions/upload-artifact", "v7"),
         ("actions/download-artifact", "v8"),
-        ("actions/setup-node", "v6"),
+        ("actions/setup-node", "v7"),
         ("docker/setup-buildx-action", "v4"),
         ("docker/build-push-action", "v7"),
     ],
@@ -501,6 +501,27 @@ def test_ci_workflow_all_external_actions_are_sha_pinned() -> None:
             f"External action in line '{line.strip()}' is not pinned to a "
             "40-char SHA with a '# <ref>' comment"
         )
+
+
+@pytest.mark.unit
+def test_ci_workflow_all_external_actions_have_exact_version_comments() -> None:
+    """Dependabot leaves bare-major comments unchanged, so a major bump can pass the
+    major-version guard with a stale label. setup-node was labelled v6 while pinned to v7.1.0.
+    """
+    text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    uses_lines = list(
+        re.finditer(r"^[ \t]*(?:-[ \t]*)?uses:[ \t]*(?!\./)\S+(.*)", text, re.MULTILINE)
+    )
+    assert uses_lines, "No external uses: entries found in ci.yml"
+
+    invalid_lines = [
+        match[0].strip()
+        for match in uses_lines
+        if not re.fullmatch(r"#[ \t]*v[0-9]+\.[0-9]+\.[0-9]+", match[1].strip())
+    ]
+    assert not invalid_lines, "Expected exact release tag comments in ci.yml:\n" + "\n".join(
+        invalid_lines
+    )
 
 
 @pytest.mark.unit
