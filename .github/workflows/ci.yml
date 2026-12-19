@@ -270,6 +270,9 @@ jobs:
       - name: Type check console
         run: npm --prefix apps/console run typecheck
 
+      - name: Unit test console
+        run: npm --prefix apps/console test
+
       - name: Build console
         run: npm --prefix apps/console run build
 
