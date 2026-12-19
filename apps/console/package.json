@@ -17,7 +17,7 @@
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@tailwindcss/postcss": "^4.3.5",
     "lucide-react": "^1.91.0",
-    "next": "^16.5.1",
+    "next": "^16.5.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "ws": "^8.23.1"
