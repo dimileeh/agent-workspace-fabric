@@ -435,6 +435,18 @@ def test_publish_workflow_builds_on_tags_and_uses_trusted_publishing() -> None:
 
 
 @pytest.mark.unit
+def test_console_job_runs_unit_tests_before_build() -> None:
+    job = _job(_workflow(), "console")
+
+    assert _step_run(job, "Unit test console") == "npm --prefix apps/console test"
+
+    step_names = [str(step.get("name")) for step in _steps(job)]
+    unit_test_index = step_names.index("Unit test console")
+    assert step_names.index("Install console dependencies") < unit_test_index
+    assert unit_test_index < step_names.index("Build console")
+
+
+@pytest.mark.unit
 def test_required_ci_gate_rolls_up_full_coverage_and_required_jobs() -> None:
     job = _job(_workflow(), "ci-required")
 
