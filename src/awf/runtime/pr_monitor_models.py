@@ -187,6 +187,7 @@ class CheckFailure:
     error_summaries: tuple[str, ...] = ()
     suggested_repro_commands: tuple[str, ...] = ()
     evidence_warnings: tuple[str, ...] = ()
+    check_run_id: str | None = None  # GitHub check node, distinct from the Actions run_id
 
 
 @dataclass(frozen=True)
@@ -256,6 +257,7 @@ class CheckTiming:
     app_slug: str | None = None
     app_name: str | None = None
     creator_login: str | None = None
+    check_run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -314,6 +316,12 @@ class PRStatus:
     ci_failures: tuple[CheckFailure, ...] = ()
     ci_runs_in_progress: bool = False
     checks: tuple[CheckTiming, ...] = ()
+    checks_head_sha: str | None = None
+    checks_truncated: bool = False
+    head_ref_events_known: bool = False
+    latest_head_ref_event_at: datetime | None = None
+    resolved_thread_authors: tuple[tuple[str, str], ...] = ()
+    unresolved_thread_authors_known: bool = True
     no_checks_observed: bool = False
     """Forge authoritatively reported an EMPTY check/status set for this head.
 

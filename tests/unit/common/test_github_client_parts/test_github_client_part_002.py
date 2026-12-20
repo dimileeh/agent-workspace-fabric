@@ -1314,6 +1314,7 @@ class TestFetchPrStatusPart001:
                 check_contexts=[
                     {
                         "__typename": "CheckRun",
+                        "id": "external-check-node",
                         "name": "Greptile",
                         "status": "IN_PROGRESS",
                         "conclusion": None,
@@ -1346,6 +1347,7 @@ class TestFetchPrStatusPart001:
         assert len(status.checks) == 2
         check_run = status.checks[0]
         assert check_run.name == "Greptile"
+        assert check_run.check_run_id == "external-check-node"
         assert check_run.status == "IN_PROGRESS"
         assert check_run.conclusion is None
         assert check_run.started_at is not None
@@ -1358,6 +1360,7 @@ class TestFetchPrStatusPart001:
 
         status_context = status.checks[1]
         assert status_context.name == "ci/build"
+        assert status_context.check_run_id is None
         assert status_context.status == "PENDING"
         assert status_context.details_url == "https://checks.example/build"
         assert status_context.app_slug is None

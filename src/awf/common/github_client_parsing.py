@@ -92,6 +92,9 @@ def _parse_check_contexts(rollup: Any) -> tuple[CheckTiming, ...]:
                 app_slug=_clean_optional_str(_dig(node, "checkSuite", "app", "slug")),
                 app_name=_clean_optional_str(_dig(node, "checkSuite", "app", "name")),
                 creator_login=_clean_optional_str(_dig(node, "checkSuite", "creator", "login")),
+                check_run_id=_clean_optional_str(node.get("id"))
+                if typename == "CheckRun"
+                else None,
             )
         )
     return tuple(checks)

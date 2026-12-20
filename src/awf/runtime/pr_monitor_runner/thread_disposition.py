@@ -149,6 +149,7 @@ class ThreadDisposition:
     # AWF's own resolve on this reply landed: unlike a failed resolve's reply, it
     # is never reused once the thread is seen open again (PRRT_kwDOSJAM6s6vZ4nJ).
     resolved: bool = False
+    resolved_at: float | None = None  # UTC Unix timestamp of AWF's successful resolve
     # The conversation the posted reply followed, as the re-read right after it
     # read it. It binds nothing; it keys the reply's tombstone when the reply is
     # retired before any audit bound it (PRRT_kwDOSJAM6s6vaq4v).
@@ -196,6 +197,7 @@ class ThreadDisposition:
             "thread_body_hash": self.thread_body_hash,
             "conversation_digest": self.conversation_digest,
             "resolved": self.resolved,
+            "resolved_at": self.resolved_at,
             "reply_conversation_digest": self.reply_conversation_digest,
             "reread_pending": self.reread_pending,
             "read_own_comment_ids": list(self.read_own_comment_ids),
@@ -221,6 +223,7 @@ class ThreadDisposition:
             return None
         commits = raw.get("commits")
         read_own = raw.get("read_own_comment_ids")
+        resolved_at = raw.get("resolved_at")
         return cls(
             item_id=item_id,
             disposition_class=cast(DispositionClass, disposition_class),
@@ -236,6 +239,9 @@ class ThreadDisposition:
             thread_body_hash=_optional_text(raw.get("thread_body_hash")),
             conversation_digest=_optional_text(raw.get("conversation_digest")),
             resolved=raw.get("resolved") is True,
+            resolved_at=resolved_at
+            if isinstance(resolved_at, (int, float)) and not isinstance(resolved_at, bool)
+            else None,
             reply_conversation_digest=_optional_text(raw.get("reply_conversation_digest")),
             reread_pending=raw.get("reread_pending") is True,
             read_own_comment_ids=tuple(c for c in read_own if isinstance(c, str) and c.strip())
@@ -358,6 +364,7 @@ def retire_item_disposition(
         reply_comment_id=None,
         conversation_digest=None,
         resolved=False,
+        resolved_at=None,
         reply_conversation_digest=None,
         reread_pending=False,
     )

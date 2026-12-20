@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -534,6 +535,8 @@ async def test_false_positive_ruling_resolves_an_outdated_park_without_git(
     factory: async_sessionmaker[AsyncSession], tmp_path: Path
 ) -> None:
     runner, workspace_id, gh, cycle, cmd = await _runner(factory, tmp_path)
+    resolved_at = datetime(2026, 5, 6, 10, 5, tzinfo=UTC)
+    runner._deps.now = lambda: resolved_at
     thread = _thread(outdated=True)
     state = _parked(thread)
     _arm(state, _false_positive())
@@ -547,6 +550,9 @@ async def test_false_positive_ruling_resolves_an_outdated_park_without_git(
     assert disposition is not None
     assert disposition.disposition_class == "false_positive"
     assert disposition.reason == "False positive per operator ruling."
+    assert disposition.resolved_at == resolved_at.timestamp()
+    persisted = runner._load_state(await runner._load_workspace(workspace_id))
+    assert read_item_disposition(persisted, _THREAD) == disposition
     assert ("resolve", _THREAD) in gh.events
 
 
@@ -842,6 +848,7 @@ async def test_resolve_fault_re_parks_with_the_forge_reason_and_a_repeat_reuses_
     assert state.pending_operator_hint is None
     posted = read_item_disposition(state, _THREAD)
     assert posted is not None and posted.reply_comment_id is not None
+    assert posted.resolved_at is None
     events = await _disposition_events(factory, workspace_id)
     assert [event.reason_code for event in events] == [
         OPERATOR_PARK_DISPOSITION_APPLIED,

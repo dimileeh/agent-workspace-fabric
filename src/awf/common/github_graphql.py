@@ -46,9 +46,16 @@ query($owner: String!, $repo: String!, $number: Int!) {
       merged
       mergeCommit { oid }
       baseRef { name target { ... on Commit { oid } } }
+      headRefEvents: timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT, HEAD_REF_RESTORED_EVENT]) {
+        nodes {
+          ... on HeadRefForcePushedEvent { createdAt }
+          ... on HeadRefRestoredEvent { createdAt }
+        }
+      }
       commits(last: 1) {
         nodes {
           commit {
+            oid
             committedDate
             statusCheckRollup {
               state
@@ -57,6 +64,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
                 nodes {
                   __typename
                   ... on CheckRun {
+                    id
                     name
                     status
                     conclusion
