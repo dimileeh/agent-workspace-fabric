@@ -1,4 +1,4 @@
-"""Guard service entry points against import-order dependencies."""
+"""Guard the PR monitor dependency chain and entry points against import cycles."""
 
 import subprocess
 import sys
@@ -11,9 +11,15 @@ import pytest
 @pytest.mark.parametrize(
     "module",
     [
+        "awf.common.forge",
         "awf.common.github_client",
-        "awf.service.gitconfig_source",
+        "awf.common.github_client_parsing",
+        "awf.common.github_client_threads",
+        "awf.common.git_auth",
+        "awf.node.git_manager",
+        "awf.profiles.resolver",
         "awf.runtime.pr_monitor",
+        "awf.service.gitconfig_source",
         "awf.runtime.release_pr_monitor",
         "awf.profiles",
         "awf.profiles.models",
