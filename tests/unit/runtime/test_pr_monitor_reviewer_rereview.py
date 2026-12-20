@@ -259,6 +259,38 @@ async def test_requests_one_rereview_after_operator_disposition_without_a_push(
     assert _BODY not in str(log)
 
 
+async def test_creator_owned_review_check_with_actions_url_waits_until_expiry(
+    scenario: _Scenario,
+) -> None:
+    await scenario.resolve()
+    reviewer = "example-reviewer"
+    body = "@example-reviewer review"
+    scenario.restart(reviewer_rereview_comments={reviewer: body})
+    check = _check(name="Quality review")
+    check["checkSuite"] = {"creator": {"login": reviewer}}
+    check["detailsUrl"] = "https://github.com/example/widgets/actions/runs/123/job/456"
+    payload = _payload(reviewer=reviewer, contexts=[check])
+
+    await scenario.poll(payload, runs="[]")
+    scenario.now += timedelta(seconds=890)
+    await scenario.poll(payload, runs="[]")
+
+    assert scenario.posts == [body]
+    deadline = _NOW + timedelta(seconds=900)
+    assert scenario.actions == [WaitForCI(reason="reviewer_rereview", wait_until=deadline)] * 2
+    assert scenario.sleep.calls == [60, 10]
+
+    scenario.now = deadline
+    await scenario.poll(payload, runs="[]")
+
+    action = scenario.actions[-1]
+    assert isinstance(action, ReportCiFailure)
+    assert [(failure.run_id, failure.check_run_id) for failure in action.failures] == [
+        ("123", "review-check")
+    ]
+    assert scenario.posts == [body]
+
+
 @pytest.mark.parametrize("rollup_gap", ["missing_rollup", "missing_oid", "stale_oid"])
 async def test_rereview_wait_survives_a_missing_or_stale_rollup(
     scenario: _Scenario, rollup_gap: str

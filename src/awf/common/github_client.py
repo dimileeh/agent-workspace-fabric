@@ -724,6 +724,7 @@ class GitHubClient:
             run_id: str | None,
             run_name: str,
             conclusion: str,
+            check_run_id: str | None = None,
             from_actions_listing: bool = False,
         ) -> None:
             """Fetch failed-step logs and append one structured ``CheckFailure``."""
@@ -763,6 +764,7 @@ class GitHubClient:
                     error_summaries=evidence.error_summaries,
                     suggested_repro_commands=evidence.suggested_repro_commands,
                     evidence_warnings=evidence.evidence_warnings,
+                    check_run_id=check_run_id,
                     from_actions_listing=from_actions_listing,
                 )
             )
@@ -830,6 +832,7 @@ class GitHubClient:
                 run_id=run_id,
                 run_name=check.name,
                 conclusion=conclusion,
+                check_run_id=check.check_run_id,
             )
         if not failures and any(
             status != "completed" for status in status_by_run.values() if status
