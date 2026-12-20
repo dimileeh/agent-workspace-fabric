@@ -294,6 +294,68 @@ async def test_rereview_wait_survives_a_missing_or_stale_rollup(
     ]
 
 
+@pytest.mark.parametrize("rollup_head", ["stale", "unknown"])
+@pytest.mark.parametrize("unrelated_failure", ["external_check", "actions_fallback", "status"])
+async def test_unverified_unrelated_rollup_failure_keeps_rereview_deadline(
+    scenario: _Scenario, rollup_head: str, unrelated_failure: str
+) -> None:
+    await scenario.resolve()
+    await scenario.poll(_payload())
+    scenario.now += timedelta(seconds=890)
+    scenario.restart()
+
+    if unrelated_failure == "external_check":
+        unrelated = _check(app="external-ci", name="Build", run_id="other-check")
+        unrelated["detailsUrl"] = "https://checks.example/build"
+    elif unrelated_failure == "actions_fallback":
+        unrelated = _check(app="github-actions", name="Build", run_id="other-check")
+        unrelated["detailsUrl"] = "https://github.com/example/widgets/actions/runs/789/job/456"
+    else:
+        unrelated = {"__typename": "StatusContext", "context": "Build", "state": "FAILURE"}
+    payload = json.loads(_payload(check_head=_NEXT_HEAD, contexts=[_check(), unrelated]))
+    if rollup_head == "unknown":
+        del payload["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]["oid"]
+    await scenario.poll(json.dumps(payload), runs="[]")
+
+    deadline = _NOW + timedelta(seconds=900)
+    assert scenario.actions == [WaitForCI(reason="reviewer_rereview", wait_until=deadline)] * 2
+    assert scenario.sleep.calls[-1] == 10
+    assert scenario.posts == [_BODY]
+    assert [event.reason_code for event in await scenario.events()] == [
+        "REVIEWER_REREVIEW_REQUESTED"
+    ]
+
+
+@pytest.mark.parametrize("truncated", [False, True])
+async def test_ambiguous_replacement_keeps_rereview_deadline(
+    scenario: _Scenario, truncated: bool
+) -> None:
+    await scenario.resolve()
+    await scenario.poll(_payload())
+    scenario.now += timedelta(seconds=890)
+    scenario.restart()
+
+    replacement = _check(
+        run_id="other-review-check", conclusion="SUCCESS", completed_at=scenario.now
+    )
+    contexts = [replacement] if truncated else [_check(), replacement]
+    await scenario.poll(
+        _payload(
+            contexts=contexts,
+            check_state="SUCCESS" if truncated else "FAILURE",
+            truncated=truncated,
+        )
+    )
+
+    deadline = _NOW + timedelta(seconds=900)
+    assert scenario.actions == [WaitForCI(reason="reviewer_rereview", wait_until=deadline)] * 2
+    assert scenario.sleep.calls[-1] == 10
+    assert scenario.posts == [_BODY]
+    assert [event.reason_code for event in await scenario.events()] == [
+        "REVIEWER_REREVIEW_REQUESTED"
+    ]
+
+
 @pytest.mark.parametrize("green", [True, False])
 @pytest.mark.parametrize("new_run", [True, False])
 async def test_fresh_result_after_an_inflight_rerun(scenario: _Scenario, green, new_run) -> None:
@@ -329,14 +391,18 @@ async def test_fresh_result_after_an_inflight_rerun(scenario: _Scenario, green, 
     assert isinstance(scenario.actions[-1], NotifyHuman)
 
 
-async def test_uses_github_timestamp_precision_for_a_fast_rerun(scenario: _Scenario) -> None:
+@pytest.mark.parametrize("truncated", [False, True])
+async def test_uses_github_timestamp_precision_for_a_fast_rerun(
+    scenario: _Scenario, truncated: bool
+) -> None:
     await scenario.resolve()
     scenario.now += timedelta(milliseconds=200)
     await scenario.poll(_payload())
     scenario.now += timedelta(milliseconds=300)
-    await scenario.poll(
-        _payload(contexts=[_check(conclusion="SUCCESS", completed_at=_NOW)], check_state="SUCCESS")
-    )
+    contexts = [_check(conclusion="SUCCESS", completed_at=_NOW)]
+    if truncated:
+        contexts.append(_check(run_id="other-review-check", conclusion="SUCCESS"))
+    await scenario.poll(_payload(contexts=contexts, check_state="SUCCESS", truncated=truncated))
     assert isinstance(scenario.actions[-1], Merge)
     assert scenario.posts == [_BODY]
 
@@ -504,10 +570,11 @@ async def test_other_ci_failure_keeps_priority_over_new_feedback(
     if stale_rollup:
         await scenario.poll(_payload(reviewer="example-reviewer", contexts=[reviewer_check]))
         assert isinstance(scenario.actions[-1], WaitForCI)
+        actions_check["detailsUrl"] = "https://github.com/example/widgets/actions/runs/789/job/456"
     payload = _payload(
         check_head=_NEXT_HEAD if stale_rollup else _HEAD,
         reviewer="example-reviewer",
-        contexts=[reviewer_check] if stale_rollup else [reviewer_check, actions_check],
+        contexts=[reviewer_check, actions_check],
         threads=(thread_node(tid="other-comment", author="another-reviewer"),),
     )
 

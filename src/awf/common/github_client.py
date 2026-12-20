@@ -724,6 +724,7 @@ class GitHubClient:
             run_id: str | None,
             run_name: str,
             conclusion: str,
+            from_actions_listing: bool = False,
         ) -> None:
             """Fetch failed-step logs and append one structured ``CheckFailure``."""
             log = (
@@ -762,6 +763,7 @@ class GitHubClient:
                     error_summaries=evidence.error_summaries,
                     suggested_repro_commands=evidence.suggested_repro_commands,
                     evidence_warnings=evidence.evidence_warnings,
+                    from_actions_listing=from_actions_listing,
                 )
             )
 
@@ -800,6 +802,7 @@ class GitHubClient:
                 run_id=run_id,
                 run_name=run_name,
                 conclusion=conclusion_upper,
+                from_actions_listing=True,
             )
         for check in rollup_checks:
             conclusion = _rollup_check_failure_conclusion(check)

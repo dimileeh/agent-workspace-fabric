@@ -188,6 +188,7 @@ class CheckFailure:
     suggested_repro_commands: tuple[str, ...] = ()
     evidence_warnings: tuple[str, ...] = ()
     check_run_id: str | None = None  # GitHub check node, distinct from the Actions run_id
+    from_actions_listing: bool = False  # Confirmed by the Actions run listing for the PR head
 
 
 @dataclass(frozen=True)
