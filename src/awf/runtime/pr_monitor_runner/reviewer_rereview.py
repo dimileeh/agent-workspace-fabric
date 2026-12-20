@@ -164,9 +164,11 @@ def advance_request(
     """Record completed reruns and close the wait at the original deadline."""
     if request.status not in {"reserved", "waiting"}:
         return request
-    if (
-        status.latest_head_ref_event_at is not None
-        and status.latest_head_ref_event_at >= request.requested_at
+    ref_event_at = status.latest_head_ref_event_at
+    # A whole-second ref event can follow the failed run even when its timestamp
+    # precedes the fractional request time, including a push back to the same SHA.
+    if ref_event_at is not None and any(
+        ref_event_at > check.completed_at for check in request.checks
     ):
         return request.model_copy(update={"status": "completed", "pending_run_ids": ()})
     pending = request.pending_run_ids
@@ -201,8 +203,10 @@ def rereview_decision_status(
     status: PRStatus, requests: Collection[ReviewerRereviewRequest]
 ) -> tuple[PRStatus, datetime | None]:
     """Hold only matching runs and retain authoritative rollup state."""
-    if not requests or status.checks_head_sha != status.head_sha:
+    if not requests:
         return status, None
+    # Requests are keyed by PR head. The hold survives rollup gaps, while
+    # advance_request requires a current-head rollup to accept a rerun result.
     pending = tuple(
         check
         for request in requests

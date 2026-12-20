@@ -259,6 +259,41 @@ async def test_requests_one_rereview_after_operator_disposition_without_a_push(
     assert _BODY not in str(log)
 
 
+@pytest.mark.parametrize("rollup_gap", ["missing_rollup", "missing_oid", "stale_oid"])
+async def test_rereview_wait_survives_a_missing_or_stale_rollup(
+    scenario: _Scenario, rollup_gap: str
+) -> None:
+    await scenario.resolve()
+    await scenario.poll(_payload())
+    scenario.now += timedelta(seconds=890)
+    scenario.restart()
+
+    rerun = _check(run_id="unconfirmed-rerun", completed_at=scenario.now)
+    if rollup_gap == "stale_oid":
+        rerun["detailsUrl"] = "https://checks.example/review"
+    payload = json.loads(_payload(check_head=_NEXT_HEAD, contexts=[rerun]))
+    commit = payload["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+    if rollup_gap == "missing_rollup":
+        del commit["statusCheckRollup"]
+    if rollup_gap != "stale_oid":
+        del commit["oid"]
+    await scenario.poll(json.dumps(payload))
+
+    deadline = _NOW + timedelta(seconds=900)
+    assert scenario.actions == [WaitForCI(reason="reviewer_rereview", wait_until=deadline)] * 2
+    assert scenario.sleep.calls[-1] == 10
+    assert scenario.posts == [_BODY]
+    assert not scenario.adapter.calls
+
+    scenario.now += timedelta(seconds=10)
+    await scenario.poll(_payload())
+    assert isinstance(scenario.actions[-1], NotifyHuman)
+    assert [event.reason_code for event in await scenario.events()] == [
+        "REVIEWER_REREVIEW_REQUESTED",
+        "REVIEWER_REREVIEW_WAIT_EXPIRED",
+    ]
+
+
 @pytest.mark.parametrize("green", [True, False])
 @pytest.mark.parametrize("new_run", [True, False])
 async def test_fresh_result_after_an_inflight_rerun(scenario: _Scenario, green, new_run) -> None:
@@ -304,6 +339,29 @@ async def test_uses_github_timestamp_precision_for_a_fast_rerun(scenario: _Scena
     )
     assert isinstance(scenario.actions[-1], Merge)
     assert scenario.posts == [_BODY]
+
+
+@pytest.mark.parametrize("ref_event", [_NOW, _NOW - timedelta(seconds=1)])
+async def test_return_to_same_sha_invalidates_wait_and_keeps_reservation(
+    scenario: _Scenario, ref_event: datetime
+) -> None:
+    await scenario.resolve()
+    scenario.now += timedelta(milliseconds=200)
+    older_event = _CHECK_COMPLETED - timedelta(seconds=1)
+    await scenario.poll(_payload(ref_event=older_event))
+    assert isinstance(scenario.actions[-1], WaitForCI)
+
+    scenario.now += timedelta(milliseconds=300)
+    await scenario.poll(_payload(ref_event=ref_event))
+    assert isinstance(scenario.actions[-1], NotifyHuman)
+
+    scenario.restart()
+    await scenario.poll(_payload(ref_event=older_event))
+    assert isinstance(scenario.actions[-1], NotifyHuman)
+    assert scenario.posts == [_BODY]
+    assert [event.reason_code for event in await scenario.events()] == [
+        "REVIEWER_REREVIEW_REQUESTED"
+    ]
 
 
 @pytest.mark.parametrize("pending", [False, True])
@@ -427,7 +485,10 @@ async def test_new_head_can_request_again_but_returning_to_requested_head_dedupe
     assert isinstance(scenario.actions[-1], NotifyHuman)
 
 
-async def test_other_ci_failure_keeps_priority_over_new_feedback(scenario: _Scenario) -> None:
+@pytest.mark.parametrize("stale_rollup", [False, True])
+async def test_other_ci_failure_keeps_priority_over_new_feedback(
+    scenario: _Scenario, stale_rollup: bool
+) -> None:
     await scenario.resolve()
     body = "  @example review\n"
     scenario.restart(reviewer_rereview_comments={"example-reviewer": body})
@@ -440,9 +501,13 @@ async def test_other_ci_failure_keeps_priority_over_new_feedback(scenario: _Scen
     reviewer_check = _check(name="Quality review", app="example-reviewer")
     actions_check = _check(name="Quality review", app="github-actions", run_id="actions-check")
     actions_check["detailsUrl"] = "https://github.com/example/widgets/actions/runs/123/job/456"
+    if stale_rollup:
+        await scenario.poll(_payload(reviewer="example-reviewer", contexts=[reviewer_check]))
+        assert isinstance(scenario.actions[-1], WaitForCI)
     payload = _payload(
+        check_head=_NEXT_HEAD if stale_rollup else _HEAD,
         reviewer="example-reviewer",
-        contexts=[reviewer_check, actions_check],
+        contexts=[reviewer_check] if stale_rollup else [reviewer_check, actions_check],
         threads=(thread_node(tid="other-comment", author="another-reviewer"),),
     )
 
