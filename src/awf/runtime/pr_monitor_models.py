@@ -90,6 +90,11 @@ DEFAULT_NON_CHECK_REVIEWER_LOGINS: tuple[str, ...] = (
 )
 
 
+def default_reviewer_rereview_comments() -> dict[str, str]:
+    """Return a fresh mapping of default re-review requests by reviewer login."""
+    return {"greptile-apps": "@greptileai review"}
+
+
 @dataclass(frozen=True)
 class ReviewThreadComment:
     """One comment inside an inline review thread.

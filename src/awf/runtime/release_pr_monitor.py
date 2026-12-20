@@ -28,10 +28,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from awf.adapters.base import AgentAdapter
 from awf.common.commands import AsyncCommandRunner
 from awf.common.forge import ForgeClient
-from awf.profiles.models import WorkspaceProfile, default_reviewer_rereview_comments
+from awf.profiles.models import WorkspaceProfile
 from awf.runtime.logs import LogStore
 from awf.runtime.merge_coordinator import MergeCoordinator
 from awf.runtime.pr_monitor import MonitorConfig
+from awf.runtime.pr_monitor_models import default_reviewer_rereview_comments
 from awf.runtime.pr_monitor_runner import (
     MonitorRunnerConfig,
     PostMergeTargetReconciler,

@@ -37,7 +37,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
-from awf.profiles.models import default_reviewer_rereview_comments
 from awf.runtime._docker_pull_detection import (
     _log_shows_docker_registry_timeout as _log_shows_docker_registry_timeout,
 )
@@ -149,6 +148,7 @@ from awf.runtime.pr_monitor_models import (
     ReviewComment,
     ReviewThread,
     ReviewThreadComment,
+    default_reviewer_rereview_comments,
 )
 
 # Compatibility re-export for outdated-resolution parity tests.

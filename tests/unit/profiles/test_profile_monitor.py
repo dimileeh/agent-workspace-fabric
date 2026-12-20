@@ -13,7 +13,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from awf.profiles.models import WorkspaceProfile
+from awf.profiles.models import ProfileMonitor, WorkspaceProfile
+from awf.runtime.pr_monitor import MonitorConfig
 
 
 @pytest.mark.unit
@@ -242,11 +243,18 @@ def test_profile_monitor_auto_merge_forbids_extra_keys() -> None:
 
 @pytest.mark.unit
 def test_reviewer_rereview_defaults_are_isolated() -> None:
-    first = WorkspaceProfile(name="first").monitor
-    second = WorkspaceProfile(name="second").monitor
+    first = ProfileMonitor()
+    second = ProfileMonitor()
+    first_runtime = MonitorConfig()
+    second_runtime = MonitorConfig()
+
     assert first.reviewer_rereview_wait_seconds == 900
+    assert first.reviewer_rereview_comments == first_runtime.reviewer_rereview_comments
+
     first.reviewer_rereview_comments.clear()
+    first_runtime.reviewer_rereview_comments.clear()
     assert second.reviewer_rereview_comments == {"greptile-apps": "@greptileai review"}
+    assert second_runtime.reviewer_rereview_comments == second.reviewer_rereview_comments
 
 
 @pytest.mark.unit
