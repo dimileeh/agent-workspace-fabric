@@ -23,7 +23,7 @@ rather than expecting general tuple interchangeability.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal, overload
@@ -189,6 +189,8 @@ class CheckFailure:
     evidence_warnings: tuple[str, ...] = ()
     check_run_id: str | None = None  # GitHub check node, distinct from the Actions run_id
     from_actions_listing: bool = False  # Confirmed by the Actions run listing for the PR head
+    # Keep linked rollup metadata available for attribution and out of diagnostic reprs.
+    actions_checks: tuple[CheckTiming, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

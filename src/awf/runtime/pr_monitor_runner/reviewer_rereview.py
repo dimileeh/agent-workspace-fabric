@@ -227,11 +227,34 @@ def rereview_decision_status(
     # A rollup fallback (including an Actions URL) only proves a failure on
     # the rollup's commit. The Actions run listing is scoped to the PR head.
     current_rollup = status.checks_head_sha == status.head_sha
-    failures = tuple(
-        failure
-        for failure in status.ci_failures
-        if failure.check_run_id not in held_ids and (current_rollup or failure.from_actions_listing)
-    )
+    failures = []
+    for failure in status.ci_failures:
+        if failure.from_actions_listing:
+            if (
+                current_rollup
+                and not status.checks_truncated
+                and failure.actions_checks
+                and all(check.check_run_id in held_ids for check in failure.actions_checks)
+            ):
+                continue
+        elif not current_rollup:
+            continue
+        elif failure.check_run_id in held_ids:
+            # The first rollup check named the shared log. If another job in
+            # that workflow still needs repair, surface the log under its name.
+            remaining = next(
+                (check for check in failure.actions_checks if check.check_run_id not in held_ids),
+                None,
+            )
+            if remaining is None:
+                continue
+            failure = replace(
+                failure,
+                name=remaining.name,
+                conclusion=_rollup_check_failure_conclusion(remaining) or failure.conclusion,
+                check_run_id=remaining.check_run_id,
+            )
+        failures.append(failure)
     other_rollup_failure = current_rollup and any(
         _rollup_check_failure_conclusion(check) is not None and check.check_run_id not in held_ids
         for check in status.checks
@@ -239,4 +262,4 @@ def rereview_decision_status(
     deadline = (
         None if failures or other_rollup_failure else min(request.deadline for request in requests)
     )
-    return replace(status, ci_failures=failures), deadline
+    return replace(status, ci_failures=tuple(failures)), deadline

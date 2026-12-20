@@ -291,6 +291,77 @@ async def test_creator_owned_review_check_with_actions_url_waits_until_expiry(
     assert scenario.posts == [body]
 
 
+@pytest.mark.parametrize("unverified_rollup", ["stale", "truncated"])
+async def test_listed_actions_reviewer_check_waits_with_current_complete_rollup(
+    scenario: _Scenario, unverified_rollup: str
+) -> None:
+    await scenario.resolve()
+    check = _check(name="Code review")
+    check["checkSuite"] = {"creator": {"login": "greptile-apps"}}
+    check["detailsUrl"] = "https://github.com/example/widgets/actions/runs/123/job/456"
+    run = {
+        "name": "Review workflow",
+        "status": "completed",
+        "conclusion": "failure",
+        "databaseId": 123,
+    }
+    runs = json.dumps([run])
+    payload = _payload(contexts=[check])
+
+    await scenario.poll(payload, payload, runs=runs)
+
+    assert scenario.posts == [_BODY]
+    deadline = _NOW + timedelta(seconds=900)
+    assert scenario.actions == [WaitForCI(reason="reviewer_rereview", wait_until=deadline)] * 2
+    assert not scenario.adapter.calls
+    async with scenario.factory() as session:
+        operations = await OperationRepository(session).list_all(workspace_id=scenario.workspace_id)
+    assert all(operation.type != OperationType.ci_repair.value for operation in operations)
+
+    payload = _payload(
+        check_head=_NEXT_HEAD if unverified_rollup == "stale" else _HEAD,
+        truncated=unverified_rollup == "truncated",
+        contexts=[check],
+    )
+    await scenario.poll(payload, runs=runs)
+
+    action = scenario.actions[-1]
+    assert isinstance(action, ReportCiFailure)
+    assert [failure.run_id for failure in action.failures] == ["123"]
+    assert scenario.posts == [_BODY]
+
+
+@pytest.mark.parametrize("listed", [False, True])
+async def test_unrelated_job_sharing_reviewer_workflow_keeps_ci_priority(
+    scenario: _Scenario, listed: bool
+) -> None:
+    await scenario.resolve()
+    reviewer = _check(name="Code review")
+    reviewer["checkSuite"] = {"creator": {"login": "greptile-apps"}}
+    reviewer["detailsUrl"] = "https://github.com/example/widgets/actions/runs/123/job/456"
+    build = _check(name="Build", app="github-actions", run_id="build-check")
+    build["detailsUrl"] = "https://github.com/example/widgets/actions/runs/123/job/789"
+    payload = _payload(
+        contexts=[reviewer, build],
+        threads=(thread_node(tid="other-comment", author="another-reviewer"),),
+    )
+    run = {"name": "Checks", "status": "completed", "conclusion": "failure", "databaseId": 123}
+
+    await scenario.poll(payload, runs=json.dumps([run] if listed else []))
+
+    assert scenario.posts == [_BODY]
+    [action] = scenario.actions
+    assert isinstance(action, ReportCiFailure)
+    [failure] = action.failures
+    assert failure.run_id == "123"
+    assert (failure.name, failure.check_run_id) == (
+        ("Checks", None) if listed else ("Build", "build-check")
+    )
+    assert "AssertionError: expected 200, got 500" in failure.log_excerpt
+    log_calls = [call for call in scenario.cmd.calls if call.args[:3] == ["gh", "run", "view"]]
+    assert len(log_calls) == 1
+
+
 @pytest.mark.parametrize("rollup_gap", ["missing_rollup", "missing_oid", "stale_oid"])
 async def test_rereview_wait_survives_a_missing_or_stale_rollup(
     scenario: _Scenario, rollup_gap: str

@@ -27,7 +27,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from urllib.parse import quote
@@ -683,15 +683,9 @@ class GitHubClient:
     ) -> CheckFailureLogResult:
         """Fetch logs for failing/timed-out checks via ``gh run view``.
 
-        The GraphQL PR query only surfaces an aggregate ``statusCheckRollup``
-        state. For a ``ReportCiFailure`` action we also want the per-check
-        log so the coding CLI has something concrete to fix. We list the
-        workflow runs for the head SHA, find the failing ones, and grab their
-        failed-step logs. If ``gh run list --commit`` misses a failed Actions
-        run that the PR rollup already exposed, fall back to the check's
-        ``detailsUrl`` run id. If a failed non-Actions rollup check cannot be
-        mapped to an Actions run, report its context name without log text
-        instead of returning an empty failure snapshot.
+        List workflow runs for the head SHA and use the rollup's ``detailsUrl``
+        as a fallback for missing runs. Report external check failures by name
+        when no Actions log is available.
         """
         runs_raw = await self._gh_json(
             [
@@ -711,6 +705,7 @@ class GitHubClient:
         )
         failures: list[CheckFailure] = []
         seen_run_ids: set[str] = set()
+        checks_by_run: dict[str, list[CheckTiming]] = {}
         runs_in_progress = False
         status_by_run: dict[str, str] = {}
         for run in runs_raw or []:
@@ -730,15 +725,7 @@ class GitHubClient:
             """Fetch failed-step logs and append one structured ``CheckFailure``."""
             log = (
                 await self._run_gh(
-                    [
-                        "gh",
-                        "run",
-                        "view",
-                        run_id,
-                        "--repo",
-                        repo.slug(),
-                        "--log-failed",
-                    ],
+                    ["gh", "run", "view", run_id, "--repo", repo.slug(), "--log-failed"],
                     operation="view_run_log",
                     strict=False,  # logs may be purged; don't fail the monitor
                 )
@@ -815,12 +802,14 @@ class GitHubClient:
                 if _rollup_check_has_external_details_url(
                     check
                 ) or not _rollup_check_is_explicit_github_actions(check):
-                    _append_rollup_failure_without_log(
-                        check=check,
-                        conclusion=conclusion,
-                    )
+                    _append_rollup_failure_without_log(check=check, conclusion=conclusion)
                 continue
-            if not _rollup_check_is_github_actions(check) or run_id in seen_run_ids:
+            if not _rollup_check_is_github_actions(check):
+                continue
+            # Each linked job contributes attribution, even when its workflow
+            # shares a single log with other jobs or was found in the listing.
+            checks_by_run.setdefault(run_id, []).append(check)
+            if run_id in seen_run_ids:
                 continue
             run_status = status_by_run.get(run_id)
             if run_status and run_status != "completed":
@@ -839,7 +828,10 @@ class GitHubClient:
         ):
             runs_in_progress = True
         return CheckFailureLogResult(
-            failures=tuple(failures),
+            failures=tuple(
+                replace(failure, actions_checks=tuple(checks_by_run.get(failure.run_id or "", ())))
+                for failure in failures
+            ),
             runs_in_progress=runs_in_progress,
         )
 
