@@ -238,3 +238,59 @@ def test_profile_monitor_auto_merge_forbids_extra_keys() -> None:
                 "monitor": {"auto_merge": {"unknown": True}},
             }
         )
+
+
+@pytest.mark.unit
+def test_reviewer_rereview_defaults_are_isolated() -> None:
+    first = WorkspaceProfile(name="first").monitor
+    second = WorkspaceProfile(name="second").monitor
+    assert first.reviewer_rereview_wait_seconds == 900
+    first.reviewer_rereview_comments.clear()
+    assert second.reviewer_rereview_comments == {"greptile-apps": "@greptileai review"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("wait", [-1, 0, 12, 86400])
+@pytest.mark.parametrize("comments", [{}, {" Custom.Reviewer [bot] ": "  @reviewer review\n"}])
+def test_reviewer_rereview_accepts_policy_and_preserves_body(wait, comments) -> None:
+    monitor = WorkspaceProfile.model_validate(
+        {
+            "name": "example",
+            "monitor": {
+                "reviewer_rereview_comments": comments,
+                "reviewer_rereview_wait_seconds": wait,
+            },
+        }
+    ).monitor
+
+    assert monitor.reviewer_rereview_wait_seconds == wait
+    assert monitor.reviewer_rereview_comments == (
+        {"custom-reviewer": "  @reviewer review\n"} if comments else {}
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"reviewer_rereview_comments": {f"reviewer-{i}": "review" for i in range(65)}},
+        {"reviewer_rereview_comments": {"reviewer": "x" * 4097}},
+        {"reviewer_rereview_comments": {"reviewer": "   "}},
+        {"reviewer_rereview_comments": {" [bot] ": "review"}},
+        {"reviewer_rereview_comments": {"reviewer": "review", "Reviewer[bot]": "review"}},
+        {"reviewer_rereview_wait_seconds": 86401},
+        {"reviewer_rereview_unknown": True},
+    ],
+)
+def test_reviewer_rereview_rejects_invalid_policy(policy) -> None:
+    with pytest.raises(ValidationError):
+        WorkspaceProfile.model_validate({"name": "example", "monitor": policy})
+
+
+@pytest.mark.unit
+def test_reviewer_rereview_accepts_mapping_and_body_at_the_limits() -> None:
+    comments = {f"reviewer-{index}": "x" * 4096 for index in range(64)}
+    profile = WorkspaceProfile.model_validate(
+        {"name": "example", "monitor": {"reviewer_rereview_comments": comments}}
+    )
+    assert profile.monitor.reviewer_rereview_comments == comments

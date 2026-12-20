@@ -101,7 +101,7 @@ async def wait(factory, cmd, adapter, tmp_path, monkeypatch, sleep_fn, request):
     forge.post_comment = AsyncMock()
     monkeypatch.setattr(runner_module, "observe_pr_head_sync", AsyncMock(return_value=status))
     monkeypatch.setattr(
-        runner_module, "decide", lambda *_: NotifyHuman(message="Approval required")
+        runner_module, "decide", lambda *_args, **_kwargs: NotifyHuman(message="Approval required")
     )
     containers = {"agent", "companion"}
     volumes = {"data"}
@@ -419,7 +419,7 @@ async def test_stale_poll_cannot_begin_an_operation_after_dormancy(
     monkeypatch.setattr(
         runner_module,
         "decide",
-        lambda status, *_: (
+        lambda status, *_args, **_kwargs: (
             action
             if status.head_sha == stale_status.head_sha
             else NotifyHuman(message="Approval required")
@@ -496,7 +496,7 @@ async def test_stale_human_wait_stops_before_notification_when_attention_is_reje
     monkeypatch.setattr(
         runner_module,
         "decide",
-        lambda _status, _state, config: NotifyHuman(
+        lambda _status, _state, config, **_kwargs: NotifyHuman(
             message="Old escalation"
             if config.human_wait_dormant_after_seconds is None
             else "New escalation"
@@ -571,7 +571,7 @@ async def test_restart_settles_interrupted_waits_after_head_changes(factory, wai
     # A cancellation during a passive sleep leaves its operation open.
     interrupted = AsyncMock(side_effect=asyncio.CancelledError)
     with monkeypatch.context() as ci_poll:
-        ci_poll.setattr(runner_module, "decide", lambda *_: WaitForCI())
+        ci_poll.setattr(runner_module, "decide", lambda *_args, **_kwargs: WaitForCI())
         with pytest.raises(asyncio.CancelledError):
             await monitor.run(monitor.build(30, sleep=interrupted))
     with pytest.raises(asyncio.CancelledError):
@@ -635,12 +635,12 @@ async def test_wait_paths_that_cannot_go_dormant(factory, wait, monkeypatch, act
 
     runner = monitor.build(threshold, sleep=AsyncMock(side_effect=PollContinuesError))
     if action == "ci":
-        monkeypatch.setattr(runner_module, "decide", lambda *_: WaitForCI())
+        monkeypatch.setattr(runner_module, "decide", lambda *_args, **_kwargs: WaitForCI())
     if action == "queued":
         from awf.runtime.pr_monitor_runner import notify_human_loop
 
         monkeypatch.setattr(notify_human_loop, "_is_manual_ready_handoff", lambda *_: True)
-        monkeypatch.setattr(runner_module, "decide", lambda *_: NotifyHuman())
+        monkeypatch.setattr(runner_module, "decide", lambda *_args, **_kwargs: NotifyHuman())
         runner._refresh_scope_policy_for_merge = AsyncMock(return_value=False)
         runner._merge_queue_blockers_for_workspace = AsyncMock(return_value=[object()])
         runner._wait_for_merge_queue = AsyncMock(side_effect=PollContinuesError)
@@ -1303,7 +1303,7 @@ async def test_failed_teardown_is_followed_by_worker_compose_recovery_before_wor
         return True
 
     monkeypatch.setattr(resumed, "_execute", work)
-    monkeypatch.setattr(runner_module, "decide", lambda *_: SyncBase())
+    monkeypatch.setattr(runner_module, "decide", lambda *_args, **_kwargs: SyncBase())
     monkeypatch.setattr(monitor_handoff, "lock_resumed_worktree_registration", AsyncMock())
     monkeypatch.setattr(
         runtime_setup_replay, "capture_agent_container_identity", AsyncMock(return_value=None)

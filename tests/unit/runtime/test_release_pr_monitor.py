@@ -236,3 +236,22 @@ def test_factories_thread_require_ci_false(builder, tmp_path: Path) -> None:
         require_ci=False,
     )
     assert runner._config.require_ci is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("builder", [build_release_pr_monitor, build_feature_pr_monitor])
+@pytest.mark.parametrize("comments", [{}, {"example-reviewer": "@example review"}])
+def test_factories_forward_reviewer_rereview(builder, comments, tmp_path: Path) -> None:
+    cmd = FakeCommandRunner()
+    runner = builder(
+        session_factory=None,
+        runner=cmd,
+        adapter=_StubAdapter(),
+        gh=GitHubClient(cmd),
+        worktrees_root=tmp_path,
+        reviewer_rereview_comments=comments,
+        reviewer_rereview_wait_seconds=37,
+    )
+
+    assert runner._config.reviewer_rereview_comments == comments
+    assert runner._config.reviewer_rereview_wait_seconds == 37

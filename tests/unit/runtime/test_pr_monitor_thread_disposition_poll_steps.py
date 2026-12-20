@@ -55,7 +55,7 @@ async def test_both_steps_run_on_the_poll_before_decide(
         order.append("ack")
         seen["ack"] = kwargs
 
-    def decide(*args: Any) -> Any:
+    def decide(*args: Any, **kwargs: Any) -> Any:
         order.append("decide")
         raise _StopAtDecideError
 
