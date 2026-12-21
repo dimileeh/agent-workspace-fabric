@@ -291,6 +291,13 @@ This catalog documents common API/CLI/MCP failures, likely causes, and operator 
 **Related Command:** `awf service doctor`
 **Docs Link:** [docs/REASON_CATALOG.md#codex_auth_missing](#codex_auth_missing)
 
+### CODEX_FILE_AUTH_EXPIRED
+**Problem:** The Codex access token in ~/.codex/auth.json expired.
+**Likely Cause:** A workspace would inherit an expired Codex access token from the host file.
+**Operator Fix:** Run `codex` once on the host, or `codex login` if that fails, to refresh ~/.codex/auth.json before dispatching.
+**Related Command:** `awf service doctor`
+**Docs Link:** [docs/REASON_CATALOG.md#codex_file_auth_expired](#codex_file_auth_expired)
+
 ### COMMENT_REPAIR_REMOTE_HEAD_VERIFICATION_FAILED
 **Problem:** AWF could not verify the remote PR head before abandoning unpublished comment repairs.
 **Likely Cause:** A comment-repair cycle stopped before publication, and the forge head could not be read or did not match the expected repository identity.
