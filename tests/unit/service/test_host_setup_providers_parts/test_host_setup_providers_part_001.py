@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from pathlib import Path
 
 import pytest
@@ -11,8 +13,11 @@ from awf.host_setup.providers import orchestrate_provider_setup
 from tests.unit.service.test_host_setup_credentials_parts._helpers import _FAKE_TOKEN
 from tests.unit.service.test_host_setup_providers import (
     _HttpSpy,
+    _keyring_backend,
     _settings,
     _SubprocessSpy,
+    _unexpected_http,
+    _unexpected_subprocess,
 )
 
 
@@ -171,3 +176,54 @@ def test_existing_antigravity_invalid_env_ref_degraded(tmp_path: Path) -> None:
     assert "antigravity" in updated_config.providers
     assert updated_config.providers["antigravity"].credential_ref == "env://ANTIGRAVITY_API_KEY"
     assert updated_config.providers["antigravity"].status == "unavailable"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("existing_source", [None, "file", "env"], ids=["new", "file", "env"])
+def test_setup_reports_expired_codex_file_auth(tmp_path: Path, existing_source: str | None) -> None:
+    codex_dir = tmp_path / "home" / ".codex"
+    codex_dir.mkdir(parents=True)
+    header, claims = (
+        base64.urlsafe_b64encode(part).decode().rstrip("=")
+        for part in (b'{"alg":"HS256"}', b'{"exp":0}')
+    )
+    token = f"{header}.{claims}.fake-setup-codex-signature"
+    (codex_dir / "auth.json").write_text(json.dumps({"tokens": {"access_token": token}}))
+    env_ref = "env://OPENAI_API_KEY" if existing_source == "env" else None
+    backend = "env_ref" if env_ref else None
+    providers = {}
+    if existing_source is not None:
+        providers["codex"] = ProviderConfig(
+            status="ready", source=existing_source, credential_ref=env_ref, backend=backend
+        )
+
+    summary, updated = orchestrate_provider_setup(
+        _settings(tmp_path),
+        selected_providers=["codex"],
+        config=HostSetupConfig(providers=providers),
+        allow_plain_secrets=False,
+        non_interactive=True,
+        environ={"OPENAI_API_KEY": _FAKE_TOKEN} if env_ref else {},
+        run_subprocess=_unexpected_subprocess,
+        http_get=_unexpected_http,
+        keyring_backend=_keyring_backend(),
+    )
+
+    result = summary.result_for("codex")
+    assert result is not None
+    assert result.status == "unavailable"
+    assert result.reason_code == "CODEX_FILE_AUTH_EXPIRED"
+    assert "1970-01-01T00:00:00Z" in result.summary
+    assert result.configured is True
+    assert result.rechecked is True
+    assert result.credential_ref == env_ref
+    assert result.backend == backend
+    assert updated.providers["codex"] == ProviderConfig(
+        status="unavailable",
+        source=existing_source or "file",
+        credential_ref=env_ref,
+        backend=backend,
+    )
+    serialized = summary.model_dump_json() + updated.model_dump_json()
+    for secret in (*token.split("."), _FAKE_TOKEN):
+        assert secret not in serialized

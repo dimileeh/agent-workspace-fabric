@@ -291,6 +291,13 @@ This catalog documents common API/CLI/MCP failures, likely causes, and operator 
 **Related Command:** `awf service doctor`
 **Docs Link:** [docs/REASON_CATALOG.md#codex_auth_missing](#codex_auth_missing)
 
+### CODEX_FILE_AUTH_EXPIRED
+**Problem:** The Codex access token in ~/.codex/auth.json expired.
+**Likely Cause:** A workspace would inherit an expired Codex access token from the host file.
+**Operator Fix:** Run `codex` once on the host, or `codex login` if that fails, to refresh ~/.codex/auth.json before dispatching.
+**Related Command:** `awf service doctor`
+**Docs Link:** [docs/REASON_CATALOG.md#codex_file_auth_expired](#codex_file_auth_expired)
+
 ### COMMENT_REPAIR_REMOTE_HEAD_VERIFICATION_FAILED
 **Problem:** AWF could not verify the remote PR head before abandoning unpublished comment repairs.
 **Likely Cause:** A comment-repair cycle stopped before publication, and the forge head could not be read or did not match the expected repository identity.
@@ -1459,6 +1466,27 @@ This catalog documents common API/CLI/MCP failures, likely causes, and operator 
 **Operator Fix:** No repository change is needed — the forge is supported. Run release-PR sync against a GitHub repository, or remonitor once a forge-neutral release sync lands.
 **Related Command:** `awf workspace logs <workspace_id>`
 **Docs Link:** [docs/REASON_CATALOG.md#release_sync_forge_not_supported](#release_sync_forge_not_supported)
+
+### REVIEWER_REREVIEW_REQUESTED
+**Problem:** AWF attempted a re-review comment for the reviewer on this PR head.
+**Likely Cause:** The reviewer check failed before AWF resolved one of its review threads.
+**Operator Fix:** Wait for the reviewer check to complete again or for its deadline to pass.
+**Related Command:** `awf workspace events <workspace_id>`
+**Docs Link:** [docs/REASON_CATALOG.md#reviewer_rereview_requested](#reviewer_rereview_requested)
+
+### REVIEWER_REREVIEW_SEND_FAILED
+**Problem:** The forge rejected the re-review comment. AWF resumed standard CI handling.
+**Likely Cause:** The forge returned a definitive error when AWF posted the configured request.
+**Operator Fix:** Check whether the monitor identity can comment on the pull request.
+**Related Command:** `awf workspace events <workspace_id>`
+**Docs Link:** [docs/REASON_CATALOG.md#reviewer_rereview_send_failed](#reviewer_rereview_send_failed)
+
+### REVIEWER_REREVIEW_WAIT_EXPIRED
+**Problem:** The reviewer check did not complete again within the configured wait.
+**Likely Cause:** The deadline under monitor.reviewer_rereview_wait_seconds passed.
+**Operator Fix:** Inspect the reviewer check. AWF resumed its standard CI handling.
+**Related Command:** `awf workspace events <workspace_id>`
+**Docs Link:** [docs/REASON_CATALOG.md#reviewer_rereview_wait_expired](#reviewer_rereview_wait_expired)
 
 ### REVIEW_THREAD_AUDIT_UNAVAILABLE
 **Problem:** AWF could not enumerate the PR's review threads to verify thread dispositions.

@@ -958,6 +958,39 @@ def test_doctor_warns_when_only_non_strict_provider_credentials_are_missing(
 
 
 @pytest.mark.unit
+def test_doctor_explains_expired_codex_file_auth(tmp_path: Path) -> None:
+    from awf.service.doctor import collect_doctor_report, render_doctor_pretty
+
+    status = _green_status()
+    readiness = status["agent_readiness"]
+    assert isinstance(readiness, dict)
+    providers = readiness["providers"]
+    assert isinstance(providers, dict)
+    providers["codex"] = {"ok": False, "status": "warn", "reason": "CODEX_FILE_AUTH_EXPIRED"}
+
+    async def _collector(_settings: ServiceSettings, **_kwargs: object) -> dict[str, object]:
+        return status
+
+    report = asyncio.run(
+        collect_doctor_report(
+            _settings(tmp_path),
+            status_collector=_collector,
+            run_subprocess=_worker_running,
+            socket_connector=_connect_ok,
+            environ={},
+        )
+    )
+
+    codex = _diagnostics_by_id(report)["provider.codex"]
+    assert codex["status"] == "warn"
+    assert codex["reason"] == "CODEX_FILE_AUTH_EXPIRED"
+    assert "The Codex access token in ~/.codex/auth.json expired" in codex["message"]
+    assert "`codex` once on the host" in codex["action"]
+    assert "`codex login`" in codex["action"]
+    assert f"action: {codex['action']}" in render_doctor_pretty(report)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("runner_kind", "expected_reason"),
     [

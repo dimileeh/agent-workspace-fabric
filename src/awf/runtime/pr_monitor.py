@@ -148,6 +148,7 @@ from awf.runtime.pr_monitor_models import (
     ReviewComment,
     ReviewThread,
     ReviewThreadComment,
+    default_reviewer_rereview_comments,
 )
 
 # Compatibility re-export for outdated-resolution parity tests.
@@ -592,6 +593,11 @@ class MonitorConfig:
     """Reviewer logins that are known to post async comments without a
     reliable GitHub-visible check/status on every head SHA."""
 
+    reviewer_rereview_comments: dict[str, str] = field(
+        default_factory=default_reviewer_rereview_comments
+    )
+    reviewer_rereview_wait_seconds: float = 900.0
+
     stale_pending_check_warning_seconds: float = 900.0
     """Warn operators when an individual pending/in-progress check has
     exceeded this age. This is observability only; pending checks still
@@ -1035,7 +1041,13 @@ def _operator_hint_needs_human_notice(hint: OperatorHint) -> NotifyHuman:
     )
 
 
-def decide(status: PRStatus, state: MonitorState, config: MonitorConfig) -> MonitorAction:
+def decide(
+    status: PRStatus,
+    state: MonitorState,
+    config: MonitorConfig,
+    *,
+    reviewer_rereview_until: datetime | None = None,
+) -> MonitorAction:
     """Pure policy: which ``MonitorAction`` should the runner take next?
 
     Gate order matters:
@@ -1300,31 +1312,19 @@ def decide(status: PRStatus, state: MonitorState, config: MonitorConfig) -> Moni
     if status.blocking_reviews:
         return NotifyHuman()
 
+    # 4a. The only CI blocker is a reviewer check awaiting its requested rerun.
+    if reviewer_rereview_until is not None:
+        return WaitForCI(reason="reviewer_rereview", wait_until=reviewer_rereview_until)
+
     # 5. CI failures.
     if status.check_state == CheckState.FAILURE:
         if status.ci_runs_in_progress and not status.ci_failures:
             return WaitForCI(reason="ci_run_in_progress")
         return _ci_failure_action(status, state, config)
 
-    # 6. CI still running, or GitHub is still computing state → passive wait.
-    # Skip the pending-checks wait ONLY when the operator opted out of CI
-    # (require_ci=False) AND the forge authoritatively reported zero checks
-    # (no_checks_observed); the signal defaults False so a forgotten populate
-    # never bypasses this gate.
-    #
-    # #660 carve-out: the ABSENT-PENDING shape (a fresh head whose required
-    # ``ci-required`` context never started, surfacing as the null status
-    # rollup: ``check_state == PENDING`` AND ``no_checks_observed == True``)
-    # under ``require_ci == True`` on a BLOCKED/HAS_HOOKS merge state must NOT
-    # be parked here forever. Let it fall through to gate 8b, which owns the
-    # required-CI grace window for absent checks (grace active → bounded
-    # WaitForCI; grace expired → gate 9 → NotifyHuman). The GENUINE-PENDING
-    # shape (real checks present and running, ``no_checks_observed == False``)
-    # keeps waiting here — the #469 "require_ci=True waits forever for
-    # genuinely pending checks" contract is preserved. The carve-out is scoped
-    # to BLOCKED/HAS_HOOKS so an absent-PENDING head on a CLEAN state still
-    # waits here (no grace gate would catch it; merging a PENDING head blind
-    # is forbidden).
+    # 6. Genuinely pending checks wait. For an authoritatively empty rollup,
+    # require_ci=False can proceed. With required CI and BLOCKED/HAS_HOOKS,
+    # the required-check grace and branch protection own the absent-CI case.
     if (
         status.check_state == CheckState.PENDING
         and (config.require_ci or not status.no_checks_observed)

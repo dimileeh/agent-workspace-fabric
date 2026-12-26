@@ -521,6 +521,11 @@ class ProfileAutoMerge(BaseModel):
     by_base_branch: dict[str, StrictBool] = Field(default_factory=dict)
 
 
+def default_reviewer_rereview_comments() -> dict[str, str]:
+    """Default top-level re-review requests keyed by reviewer login."""
+    return {"greptile-apps": "@greptileai review"}
+
+
 class ProfileMonitor(BaseModel):
     """PR monitor policy supplied by the workspace profile."""
 
@@ -538,6 +543,12 @@ class ProfileMonitor(BaseModel):
         default_factory=lambda: ["greptile-apps", "chatgpt-codex-connector"],
         max_length=64,
     )
+    reviewer_rereview_comments: dict[str, Annotated[str, Field(max_length=4096, pattern=r"\S")]] = (
+        Field(default_factory=default_reviewer_rereview_comments, max_length=64)
+    )
+    """Exact PR comment bodies keyed by reviewer login. An empty map disables requests."""
+    reviewer_rereview_wait_seconds: float = Field(default=900.0, le=86400)
+    """Maximum wait for a reviewer check after requesting a re-review. Set <= 0 to disable."""
     awaiting_required_checks_grace_seconds: float = Field(default=600.0, le=86400)
     """Grace window for required CI that is expected but absent on the current
     head before the monitor escalates ``NotifyHuman`` (#655 / #662).
@@ -560,6 +571,17 @@ class ProfileMonitor(BaseModel):
     default (``600.0``) mirrors ``MonitorConfig``. Set ``<= 0`` to park
     immediately; like ``awaiting_required_checks_grace_seconds`` there is
     deliberately no lower bound so that escape hatch is reachable."""
+
+    @field_validator("reviewer_rereview_comments")
+    @classmethod
+    def _normalize_reviewer_rereview_comments(cls, value: dict[str, str]) -> dict[str, str]:
+        normalized: dict[str, str] = {}
+        for raw_login, body in value.items():
+            login = _normalize_monitor_login(raw_login)
+            if not login or login in normalized:
+                raise ValueError("Reviewer logins must be nonempty and unique after normalization")
+            normalized[login] = body
+        return normalized
 
     @field_validator("non_check_reviewer_logins")
     @classmethod

@@ -100,7 +100,9 @@ async def test_passive_waits_outlast_outer_iterations_cap(
         monkeypatch.setattr(
             monitor_runner,
             "decide",
-            lambda *_: WaitForTransientCI(failures=(), wait_seconds=wait_seconds, wait_count=1),
+            lambda *_args, **_kwargs: WaitForTransientCI(
+                failures=(), wait_seconds=wait_seconds, wait_count=1
+            ),
         )
     fetch = AsyncMock(side_effect=[_status(check_state)] * _WAIT_POLLS + [asyncio.CancelledError])
     write_log = AsyncMock(wraps=runner._write_monitor_log)
@@ -500,7 +502,7 @@ async def test_decision_loop_exhausts_outer_iterations_cap(
         return False
 
     execute = AsyncMock(side_effect=execute_action)
-    monkeypatch.setattr(monitor_runner, "decide", lambda *_: next(actions))
+    monkeypatch.setattr(monitor_runner, "decide", lambda *_args, **_kwargs: next(actions))
     monkeypatch.setattr(
         runner,
         "_fetch_status_for_decision",

@@ -11,7 +11,7 @@ import structlog.testing
 
 from awf.adapters.base import AgentRunError, AgentRunResult
 from awf.common.command_evidence import append_command_evidence
-from awf.common.commands import CommandResult
+from awf.common.commands import CommandResult, FakeCommandRunner
 from awf.common.prompt_evidence import EVIDENCE_QUOTE_PREFIX
 from awf.runtime.monitor_prompts import fix_ci_prompt
 from awf.runtime.pr_monitor import (
@@ -500,11 +500,20 @@ async def test_ci_repair_needs_human_conflict_rewinds_hosted_published_head(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("remote_returncode", "remote_stdout"),
+    [
+        pytest.param(0, f"{_HEAD}\trefs/heads/awf/ws_ci-old\n", id="different-ref"),
+        pytest.param(128, f"{_HEAD}\trefs/heads/awf/ws_ci\n", id="failed-read"),
+    ],
+)
 async def test_ci_repair_needs_human_conflict_hosted_remote_rollback_failure_parks_pending(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    remote_returncode: int,
+    remote_stdout: str,
 ) -> None:
-    """Hosted remote rewind failure parks pending; never fails the workspace."""
+    """An unverified remote rewind leaves rollback pending."""
     from awf.runtime.pr_monitor_runner.ci_repair_conflict_rollback import (
         ci_repair_conflict_rollback_pending,
     )
@@ -520,6 +529,9 @@ async def test_ci_repair_needs_human_conflict_hosted_remote_rollback_failure_par
         rollback_calls=rollback_calls,
     )
     runner._deps.adapter.is_hosted = True
+    cmd = FakeCommandRunner()
+    cmd.queue_result(returncode=remote_returncode, stdout=remote_stdout)
+    runner._deps.runner = cmd
 
     async def _hosted_agent_with_published_head(
         *,
@@ -594,6 +606,7 @@ async def test_ci_repair_needs_human_conflict_hosted_remote_rollback_failure_par
     assert commit_calls == []
     assert push_calls == []
     assert rollback_calls
+    assert len(cmd.calls) == 1
     assert (
         ci_repair_operator_decision_conflict_reason(
             state, head_sha=status.head_sha, failures=_FAILURES
@@ -618,12 +631,7 @@ async def test_ci_repair_hosted_rewind_fail_remote_already_restore_ref_parks_con
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Rewind CAS fail + remote already at restore_ref → normal conflict park.
-
-    Bugbot PRRT_kwDOSJAM6s642T6i: false ROLLBACK_PENDING when lease fails against
-    a never-published tip but the remote tip is already restore_ref. One read
-    before parking; equals restore_ref → CI_REPAIR_OPERATOR_DECISION_CONFLICT.
-    """
+    """A failed rewind lease can mean the remote branch was already restored."""
     from awf.runtime.pr_monitor_runner.ci_repair_conflict_rollback import (
         ci_repair_conflict_rollback_pending,
     )
@@ -631,7 +639,6 @@ async def test_ci_repair_hosted_rewind_fail_remote_already_restore_ref_parks_con
     commit_calls: list[dict[str, Any]] = []
     push_calls: list[dict[str, Any]] = []
     rollback_calls: list[dict[str, Any]] = []
-    remote_reads: list[dict[str, object]] = []
     runner = _ci_fix_runner(
         tmp_path=tmp_path,
         stdout=_CONFLICT_STDOUT,
@@ -640,6 +647,9 @@ async def test_ci_repair_hosted_rewind_fail_remote_already_restore_ref_parks_con
         rollback_calls=rollback_calls,
     )
     runner._deps.adapter.is_hosted = True
+    cmd = FakeCommandRunner()
+    cmd.queue_result(stdout=f"{_HEAD.upper()}\trefs/heads/awf/ws_ci\n")
+    runner._deps.runner = cmd
 
     async def _hosted_agent_with_published_head(
         *,
@@ -677,17 +687,6 @@ async def test_ci_repair_hosted_rewind_fail_remote_already_restore_ref_parks_con
     async def _failed_remote_rollback(*_args: object, **_kwargs: object) -> bool:
         return False
 
-    async def _remote_already_restored(
-        _self: object,
-        *,
-        workspace_id: str,
-        hosted_pr_identity: dict[str, object] | None,
-    ) -> str | None:
-        remote_reads.append(
-            {"workspace_id": workspace_id, "hosted_pr_identity": hosted_pr_identity}
-        )
-        return _HEAD
-
     runner._run_monitor_agent_with_service_recovery = _hosted_agent_with_published_head
     monkeypatch.setattr(
         ci_ops,
@@ -698,7 +697,6 @@ async def test_ci_repair_hosted_rewind_fail_remote_already_restore_ref_parks_con
         "awf.runtime.pr_monitor_runner.agent_service_recovery._rollback_hosted_terminal_head_on_remote",
         _failed_remote_rollback,
     )
-    monkeypatch.setattr(ci_ops, "_read_hosted_remote_branch_head_once", _remote_already_restored)
 
     state = MonitorState(last_push_sha=_HEAD)
     _seed_directive(state)
@@ -723,7 +721,15 @@ async def test_ci_repair_hosted_rewind_fail_remote_already_restore_ref_parks_con
     assert commit_calls == []
     assert push_calls == []
     assert rollback_calls
-    assert len(remote_reads) == 1
+    assert [call.args[-5:] for call in cmd.calls] == [
+        [
+            "-C",
+            str(tmp_path / "ws_ci"),
+            "ls-remote",
+            "https://github.com/dimileeh/awf.git",
+            "refs/heads/awf/ws_ci",
+        ]
+    ]
     assert ci_repair_conflict_rollback_pending(state) is None
     assert state.hosted_terminal_head_advanced is False
     assert state.last_push_sha == _HEAD

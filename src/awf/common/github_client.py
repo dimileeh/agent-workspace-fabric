@@ -27,7 +27,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from urllib.parse import quote
@@ -352,16 +352,18 @@ class GitHubClient:
             )
 
         # ── Check state ────────────────────────────────────────────────
-        rollup = _dig(pr, "commits", "nodes", 0, "commit", "statusCheckRollup")
+        commit = _dig(pr, "commits", "nodes", 0, "commit")
+        rollup = _dig(commit, "statusCheckRollup")
+        head_events = _dig(pr, "headRefEvents", "nodes")
+        latest_head_ref_event_at = _parse_github_datetime(_dig(head_events, 0, "createdAt"))
+        head_ref_events_known = head_events == [] or latest_head_ref_event_at is not None
         check_state_str = (rollup or {}).get("state") or "PENDING"
         check_state = _parse_check_state(check_state_str)
         checks = _parse_check_contexts(rollup)
-        # Authoritative "no checks observed": GitHub returns no rollup at all for
-        # a commit with no CI, and a present-but-empty rollup reports
-        # ``contexts.totalCount == 0``. Read the authoritative count, NOT
-        # ``len(checks)`` (which a 100-context page cap could understate).
+        # Read the authoritative count since one page may omit real check contexts.
         no_checks_observed = rollup is None or _dig(rollup, "contexts", "totalCount") == 0
-        if _dig(rollup, "contexts", "pageInfo", "hasNextPage") is True:
+        checks_truncated = _dig(rollup, "contexts", "pageInfo", "hasNextPage") is True
+        if checks_truncated:
             _log.warning(
                 "github.check_contexts_truncated",
                 repo=repo.slug(),
@@ -382,6 +384,8 @@ class GitHubClient:
         # surfaced separately so the monitor can resolve the ones it addressed
         # before they linger on a merged PR (#473).
         outdated_unresolved: list[ReviewThread] = []
+        resolved_thread_authors: list[tuple[str, str]] = []
+        unresolved_thread_authors_known = True
         thread_nodes = await self._fetch_paginated_pr_connection_nodes(
             repo=repo,
             pr_number=pr_number,
@@ -392,19 +396,19 @@ class GitHubClient:
         )
         for node in thread_nodes:
             thread_id = _clean_optional_str(node.get("id"))
-            if thread_id is None:
-                continue
             is_resolved = bool(node.get("isResolved"))
+            if thread_id is None:
+                unresolved_thread_authors_known &= is_resolved
+                continue
             is_outdated = bool(node.get("isOutdated"))
             comment_connection = _dig(node, "comments")
-            all_comments = _parse_review_thread_comments(
-                await self._fetch_paginated_review_thread_comment_nodes(
-                    thread_id=thread_id,
-                    first_page=comment_connection,
-                    retry_policy=retry_policy,
-                ),
+            comment_nodes = await self._fetch_paginated_review_thread_comment_nodes(
                 thread_id=thread_id,
+                first_page=comment_connection,
+                retry_policy=retry_policy,
             )
+            opener = _clean_optional_str(_dig(comment_nodes, 0, "author", "login"))
+            all_comments = _parse_review_thread_comments(comment_nodes, thread_id=thread_id)
             latest_review_activity_at, latest_review_activity_source = (
                 _latest_activity_from_thread_comments(
                     all_comments,
@@ -412,28 +416,25 @@ class GitHubClient:
                     current_source=latest_review_activity_source,
                 )
             )
-            # Resolved threads are dropped from both feeds — there is nothing
-            # left to action or to resolve. An OUTDATED-but-unresolved thread is
-            # still dropped from the actionable ``inline`` feed (non-blocking for
-            # merge) but routed to ``outdated_unresolved`` so the monitor can
-            # resolve it if it already addressed the underlying feedback (#473).
+            # Keep resolved openers as evidence without reintroducing actionable feedback.
             if is_resolved:
+                if opener is not None:
+                    resolved_thread_authors.append((thread_id, opener))
                 continue
-            comments = all_comments  # marked disposition replies already dropped (#1272)
-            if not comments:
+            if not all_comments:
+                unresolved_thread_authors_known = False
                 continue
-            first_comment = comments[0] if comments else None
-            body = (first_comment.body if first_comment is not None else "")[:400]
-            author = first_comment.author if first_comment is not None else None
+            first_comment = all_comments[0]  # marked disposition replies already dropped (#1272)
+            unresolved_thread_authors_known &= opener is not None and opener == first_comment.author
             thread = ReviewThread(
                 thread_id=thread_id,
                 path=node.get("path"),
                 line=node.get("line"),
-                body_excerpt=body,
-                author=author,
+                body_excerpt=first_comment.body[:400],
+                author=first_comment.author,
                 is_resolved=is_resolved,
-                comments=comments,
-                url=first_comment.url if first_comment is not None else None,
+                comments=all_comments,
+                url=first_comment.url,
                 is_outdated=is_outdated,
             )
             (outdated_unresolved if is_outdated else inline).append(thread)
@@ -543,6 +544,12 @@ class GitHubClient:
             merge_state_status=merge_state_status,
             ci_failures=(),  # populated by fetch_failing_check_logs if needed
             checks=checks,
+            checks_head_sha=_clean_optional_str(_dig(commit, "oid")),
+            checks_truncated=checks_truncated,
+            head_ref_events_known=head_ref_events_known,
+            latest_head_ref_event_at=latest_head_ref_event_at,
+            resolved_thread_authors=tuple(resolved_thread_authors),
+            unresolved_thread_authors_known=unresolved_thread_authors_known,
             no_checks_observed=no_checks_observed,
             changed_paths=changed_paths,
             closed=bool(pr.get("closed")),
@@ -676,15 +683,9 @@ class GitHubClient:
     ) -> CheckFailureLogResult:
         """Fetch logs for failing/timed-out checks via ``gh run view``.
 
-        The GraphQL PR query only surfaces an aggregate ``statusCheckRollup``
-        state. For a ``ReportCiFailure`` action we also want the per-check
-        log so the coding CLI has something concrete to fix. We list the
-        workflow runs for the head SHA, find the failing ones, and grab their
-        failed-step logs. If ``gh run list --commit`` misses a failed Actions
-        run that the PR rollup already exposed, fall back to the check's
-        ``detailsUrl`` run id. If a failed non-Actions rollup check cannot be
-        mapped to an Actions run, report its context name without log text
-        instead of returning an empty failure snapshot.
+        List workflow runs for the head SHA and use the rollup's ``detailsUrl``
+        as a fallback for missing runs. Report external check failures by name
+        when no Actions log is available.
         """
         runs_raw = await self._gh_json(
             [
@@ -704,6 +705,7 @@ class GitHubClient:
         )
         failures: list[CheckFailure] = []
         seen_run_ids: set[str] = set()
+        checks_by_run: dict[str, list[CheckTiming]] = {}
         runs_in_progress = False
         status_by_run: dict[str, str] = {}
         for run in runs_raw or []:
@@ -717,19 +719,13 @@ class GitHubClient:
             run_id: str | None,
             run_name: str,
             conclusion: str,
+            check_run_id: str | None = None,
+            from_actions_listing: bool = False,
         ) -> None:
             """Fetch failed-step logs and append one structured ``CheckFailure``."""
             log = (
                 await self._run_gh(
-                    [
-                        "gh",
-                        "run",
-                        "view",
-                        run_id,
-                        "--repo",
-                        repo.slug(),
-                        "--log-failed",
-                    ],
+                    ["gh", "run", "view", run_id, "--repo", repo.slug(), "--log-failed"],
                     operation="view_run_log",
                     strict=False,  # logs may be purged; don't fail the monitor
                 )
@@ -755,25 +751,25 @@ class GitHubClient:
                     error_summaries=evidence.error_summaries,
                     suggested_repro_commands=evidence.suggested_repro_commands,
                     evidence_warnings=evidence.evidence_warnings,
+                    check_run_id=check_run_id,
+                    from_actions_listing=from_actions_listing,
                 )
             )
 
-        def _append_rollup_failure_without_log(
-            *, run_name: str, conclusion: str, details_url: str | None
-        ) -> None:
+        def _append_rollup_failure_without_log(*, check: CheckTiming, conclusion: str) -> None:
             """Record a rollup check failure when no job log could be fetched."""
             evidence_warnings = (
-                (f"External check details URL: {redact_ci_log(details_url)}",)
-                if details_url
+                (f"External check details URL: {redact_ci_log(check.details_url)}",)
+                if check.details_url
                 else ()
             )
             failures.append(
                 CheckFailure(
-                    name=run_name,
+                    name=check.name,
                     conclusion=conclusion,
                     log_excerpt="",
-                    run_id=None,
                     evidence_warnings=evidence_warnings,
+                    check_run_id=check.check_run_id,
                 )
             )
 
@@ -795,6 +791,7 @@ class GitHubClient:
                 run_id=run_id,
                 run_name=run_name,
                 conclusion=conclusion_upper,
+                from_actions_listing=True,
             )
         for check in rollup_checks:
             conclusion = _rollup_check_failure_conclusion(check)
@@ -805,13 +802,14 @@ class GitHubClient:
                 if _rollup_check_has_external_details_url(
                     check
                 ) or not _rollup_check_is_explicit_github_actions(check):
-                    _append_rollup_failure_without_log(
-                        run_name=check.name,
-                        conclusion=conclusion,
-                        details_url=check.details_url,
-                    )
+                    _append_rollup_failure_without_log(check=check, conclusion=conclusion)
                 continue
-            if not _rollup_check_is_github_actions(check) or run_id in seen_run_ids:
+            if not _rollup_check_is_github_actions(check):
+                continue
+            # Each linked job contributes attribution, even when its workflow
+            # shares a single log with other jobs or was found in the listing.
+            checks_by_run.setdefault(run_id, []).append(check)
+            if run_id in seen_run_ids:
                 continue
             run_status = status_by_run.get(run_id)
             if run_status and run_status != "completed":
@@ -823,13 +821,17 @@ class GitHubClient:
                 run_id=run_id,
                 run_name=check.name,
                 conclusion=conclusion,
+                check_run_id=check.check_run_id,
             )
         if not failures and any(
             status != "completed" for status in status_by_run.values() if status
         ):
             runs_in_progress = True
         return CheckFailureLogResult(
-            failures=tuple(failures),
+            failures=tuple(
+                replace(failure, actions_checks=tuple(checks_by_run.get(failure.run_id or "", ())))
+                for failure in failures
+            ),
             runs_in_progress=runs_in_progress,
         )
 

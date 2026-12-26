@@ -406,12 +406,17 @@ async def _execute(
         )
         if emitted_stale_warning:
             await self._persist_state(workspace_id, state)
+        wait_seconds = self._config.poll_interval_seconds
+        if action.wait_until is not None:
+            remaining = max(0.0, (action.wait_until - self._deps.now()).total_seconds())
+            wait_seconds = min(wait_seconds or remaining, remaining)
         await self._sleep_with_monitor_state_operation(
             workspace_id=workspace_id,
             action="check_wait",
             requested_action="wait_for_ci",
             reason={
                 "pending_checks": "CI checks are still pending.",
+                "reviewer_rereview": "Waiting for the reviewer check to run again.",
                 "awaiting_required_checks": "Required CI has not started on the new head yet.",
                 "pr_head_not_synchronized": (
                     "GitHub has not synchronized the PR head with the pushed branch yet."
@@ -429,7 +434,7 @@ async def _execute(
             status=status,
             base_branch=base_branch,
             remote_branch=remote_branch,
-            wait_seconds=self._config.poll_interval_seconds,
+            wait_seconds=wait_seconds,
             monitor_log=monitor_log,
             extra_payload={
                 "wait_reason": action.reason,
