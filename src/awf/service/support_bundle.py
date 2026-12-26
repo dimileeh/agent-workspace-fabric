@@ -9,7 +9,7 @@ import os
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from awf import __version__
 from awf.db.session import make_engine, make_session_factory
@@ -422,7 +422,7 @@ def _sanitize_failure_summary(summary: object, secrets: frozenset[str]) -> dict[
     else:
         payload = {"error": str(summary), "degraded": True}
 
-    payload = _redact_value(payload, secrets)
+    payload = cast(dict[str, object], _redact_value(payload, secrets))
 
     examples = payload.get("latest_examples")
     if isinstance(examples, list):

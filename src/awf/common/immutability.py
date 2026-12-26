@@ -34,7 +34,7 @@ class _FrozenDict(dict[str, Any]):
     def update(self, *_args: Any, **_kwargs: Any) -> NoReturn:
         self._raise_frozen()
 
-    def __ior__(self, value: object) -> Self:  # type: ignore[misc, override]
+    def __ior__(self, value: object) -> Self:  # type: ignore[override]
         self._raise_frozen()
 
     def _raise_frozen(self) -> NoReturn:

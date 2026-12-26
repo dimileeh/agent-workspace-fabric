@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 from awf.common.token_patterns import STRICT_GITHUB_INSTALLATION_TOKEN_PATTERN
 from awf.db.enums import AgentRuntime
@@ -373,7 +373,8 @@ def selected_provider_readiness_preflight(
             ),
             model=selection.model
             if selection
-            else (blocked_target or {}).get("model") or agent_model_from_task_policy(task_policy),
+            else cast(str | None, (blocked_target or {}).get("model"))
+            or agent_model_from_task_policy(task_policy),
             model_source="task_policy",
             provider_result={"ok": True},
             probe={"status": "pending"},
