@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol
 
 from awf.common.token_patterns import STRICT_GITHUB_INSTALLATION_TOKEN_PATTERN
 from awf.db.enums import AgentRuntime
@@ -363,6 +363,7 @@ def selected_provider_readiness_preflight(
     if pending or blocked_target is not None:
         # Admission cannot certify an agent/sidecar network before provisioning.
         # No host-only success or readiness override can authorize that claim.
+        target_model = (blocked_target or {}).get("model")
         return _launch_preflight_payload(
             agent=selection.agent if selection else str((blocked_target or {}).get("agent", agent)),
             provider=selection.provider
@@ -373,7 +374,7 @@ def selected_provider_readiness_preflight(
             ),
             model=selection.model
             if selection
-            else cast(str | None, (blocked_target or {}).get("model"))
+            else (target_model if isinstance(target_model, str) else None)
             or agent_model_from_task_policy(task_policy),
             model_source="task_policy",
             provider_result={"ok": True},
