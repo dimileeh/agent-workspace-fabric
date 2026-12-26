@@ -156,7 +156,9 @@ def _open_contained_directory_nofollow(
             continue
         walked: int | None = None
         try:
-            walked = _own()._open_relative_directory_from_dir_fd(root_fd, relative)
+            walked = cast(
+                int | None, _own()._open_relative_directory_from_dir_fd(root_fd, relative)
+            )
         finally:
             os.close(root_fd)
         if walked is not None:
