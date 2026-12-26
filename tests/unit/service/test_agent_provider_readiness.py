@@ -258,3 +258,32 @@ def test_primary_and_fallback_defer_network_verification(provider, pending):
     assert result["override_used"] is False
     assert result["reason_code"] == "EXECUTION_NETWORK_PROBE_PENDING"
     assert result["provider"] == provider
+
+
+@pytest.mark.parametrize(
+    "target_model,policy_model,expected_model",
+    [
+        ("coder", "primary", "coder"),
+        ("", "primary", "primary"),
+        (123, "primary", "primary"),
+        (123, None, None),
+    ],
+)
+def test_legacy_target_model_must_be_a_string(target_model, policy_model, expected_model):
+    result = selected_provider_readiness_preflight(
+        Mock(),
+        agent="codex",
+        task_policy={
+            "agent_model": policy_model,
+            "provider_recovery": {
+                "fallbacks": [{"agent": "codex", "provider": "ollama", "model": target_model}]
+            },
+        },
+        override=True,
+        environ={},
+    )
+
+    assert result["model"] == expected_model
+    assert result["blocks_launch"] is (expected_model is None)
+    assert result["override_used"] is False
+    assert result["reason_code"] == "EXECUTION_NETWORK_PROBE_PENDING"
