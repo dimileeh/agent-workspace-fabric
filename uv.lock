@@ -16,7 +16,6 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
-    { name = "docker" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jinja2" },
@@ -56,7 +55,6 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.18.5" },
     { name = "asyncpg", specifier = ">=0.29.0" },
-    { name = "docker", specifier = ">=7.2.0" },
     { name = "fastapi", specifier = ">=0.139.0" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.155.7" },
