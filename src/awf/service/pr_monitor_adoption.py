@@ -57,6 +57,9 @@ from awf.runtime.operator_hints import (
 )
 from awf.runtime.pr_monitor import OperatorHint
 from awf.service.node_identity import effective_worker_node_id
+from awf.service.pr_monitor_adoption_codex_preflight import (
+    _raise_if_codex_file_auth_expired,
+)
 from awf.service.pr_monitor_adoption_cursor_preflight import (
     _cursor_auto_mode_provider_preflight,
 )
@@ -282,6 +285,7 @@ class PullRequestMonitorAdoptionService:
             self._settings,
             request,
         )
+        await _raise_if_codex_file_auth_expired(self._settings, request)
 
         metadata = await self._fetch_metadata(repo=repo, pr_number=pr_number)
         if hosted_authority is not None:
