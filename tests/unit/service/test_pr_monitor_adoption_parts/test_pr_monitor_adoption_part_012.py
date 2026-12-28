@@ -137,6 +137,8 @@ class TestCodexFileAuthExpiryAdoptionGate:
             )
             with pytest.raises(PRMonitorAdoptionError) as exc_info:
                 await service.adopt(_request())
+            for model in (Workspace, Task, TaskAttempt, Operation, WorkspaceEvent):
+                assert await _count(session, model) == 0
             await session.rollback()
 
         error = exc_info.value
