@@ -86,6 +86,15 @@ pass `--agent cursor --cursor-auto-mode cost|balance|intelligence` (REST/MCP:
 Hosted adoption rejects this field until the AWF Cloud task contract supports
 it explicitly.
 
+A new local adoption with `--agent codex` (the default) is refused up front with
+`PROVIDER_READINESS_PRECHECK_FAILED` (HTTP 503, reason `CODEX_FILE_AUTH_EXPIRED`
+in `detail.provider_readiness_preflight`) when the access token in the mounted
+`~/.codex/auth.json` has expired; no workspace is created. Run `codex` once on
+the host, or `codex login` if that fails, then adopt again. There is no override.
+Replays that attach to an existing adoption and hosted adoption are not checked,
+and a missing Codex credential does not refuse adoption because the repo profile
+is resolved only at provisioning.
+
 Retry with the same raw grace override used by the first adoption request. An
 omitted/null value means "use the profile policy" and is stored separately from
 an explicit `900`, even when the resolved profile default is also 900 seconds.
