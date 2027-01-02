@@ -504,6 +504,7 @@ async def test_check_request_async_uses_worker_thread_without_consuming_quota(
         return func(*args, **kwargs)
 
     monkeypatch.setattr(request_admission.asyncio, "to_thread", fake_to_thread)
+    monkeypatch.setattr(request_admission, "time", SimpleNamespace(monotonic=lambda: 10.0))
     request = SimpleNamespace(
         headers=Headers({}),
         client=SimpleNamespace(host="203.0.113.42"),
@@ -739,7 +740,10 @@ def test_request_admission_limiter_marks_all_scanned_window_sizes_pruned() -> No
 
 
 @pytest.mark.unit
-def test_request_admission_reuses_limiter_without_app_state() -> None:
+def test_request_admission_reuses_limiter_without_app_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(request_admission, "time", SimpleNamespace(monotonic=lambda: 10.0))
     request = SimpleNamespace(
         headers=Headers({}),
         client=SimpleNamespace(host="203.0.113.250"),
