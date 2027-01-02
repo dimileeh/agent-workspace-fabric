@@ -20,7 +20,7 @@ from awf.db.models import Workspace
 from awf.hosted_node.identity import MaterialDeniedError
 from awf.hosted_node.runtime_authority import WorkspaceAuthority
 from awf.hosted_node.runtime_consumers import WorkspaceConsumers
-from awf.hosted_node.runtime_views import RuntimeViews
+from awf.hosted_node.runtime_views import RuntimeViews, owned_publication
 from awf.hosted_node.schemas import Binding, Refresh
 from awf.node.cleanup import WorkspaceCleanupResult
 from awf.service.controls import WorkspaceControlService
@@ -367,6 +367,11 @@ async def test_older_cleanup_preserves_newer_publication_then_real_revocation_re
             await release.wait()
 
     old_consumers.stop_workspace = AsyncMock(side_effect=stop)
+    watcher_held = asyncio.Event()
+    closed_polls = []
+    if termination == "cancelled_body":
+        # Make the old watcher's poll due inside the overlap on every run.
+        old_consumers.poll_seconds = 0.01
 
     async def check_final(workspace_id):
         if termination == "cancelled_finalcheck" and asyncio.current_task().get_name().startswith(
@@ -374,6 +379,15 @@ async def test_older_cleanup_preserves_newer_publication_then_real_revocation_re
         ):
             checking.set()
             await release.wait()
+        if termination == "cancelled_body" and asyncio.current_task().get_name().startswith(
+            "hosted-authority-"
+        ):
+            # An active scope's poll republishes and owns the view; only a closing
+            # scope is fenced to its own publication. Hold the poll until the
+            # cancellation (issued before release) has closed the old scope.
+            watcher_held.set()
+            await release.wait()
+            closed_polls.append(owned_publication(runtime.views, workspace_id).closing)
         return await workspace(workspace_id)
 
     monkeypatch.setattr(runtime, "workspace", check_final)
@@ -394,6 +408,8 @@ async def test_older_cleanup_preserves_newer_publication_then_real_revocation_re
     )
     try:
         await asyncio.wait_for(checking.wait(), 5)
+        if termination == "cancelled_body":
+            await asyncio.wait_for(watcher_held.wait(), 5)
         anchor = Binding.model_validate(value["hosted"]["credentials"]["agent"])
         predecessor = await status(anchor)
         key = b"synthetic-agent-key" if same_material else b"synthetic-newer-agent-key"
@@ -417,6 +433,8 @@ async def test_older_cleanup_preserves_newer_publication_then_real_revocation_re
             release.set()
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(old_task, 5)
+            if termination == "cancelled_body":
+                assert closed_polls == [True]
         else:
             release.set()
             followed = await asyncio.wait_for(old_task, 5)
