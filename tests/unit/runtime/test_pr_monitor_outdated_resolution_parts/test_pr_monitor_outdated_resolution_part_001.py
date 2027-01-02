@@ -351,6 +351,7 @@ async def test_successful_outdated_resolve_under_blocked_defers_stale_merge_stat
     assert gh.resolved == ["T_blocked_resolve"]
     assert filtered.outdated_unresolved_inline_threads == ()
     assert filtered.merge_state_status is MergeStateStatus.UNKNOWN
+    assert filtered.resolved_thread_authors == ((thread.thread_id, thread.author),)
     action = decide(status=filtered, state=state, config=MonitorConfig(auto_merge=True))
     assert isinstance(action, WaitForCI)
     assert not isinstance(action, NotifyHuman)

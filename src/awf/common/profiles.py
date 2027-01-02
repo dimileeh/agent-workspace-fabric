@@ -237,6 +237,8 @@ _ALLOWLISTED_FIELD_NAMES: set[str] = {
     "report_path",
     "requested_tier",
     "require_ci",
+    "reviewer_rereview_comments",
+    "reviewer_rereview_wait_seconds",
     "required",
     "retries",
     "retry_budget",
@@ -293,6 +295,7 @@ _DYNAMIC_MAPPING_FIELDS: set[str] = {
     "headers",
     "labels",
     "ports",
+    "reviewer_rereview_comments",
     "toolchains",
     "variables",
 }

@@ -31,7 +31,6 @@ dependencies = [
     "typer>=0.27.1",
     "jinja2>=3.1.0",
     "keyring>=24",
-    "docker>=7.2.0",
     "mcp>=1.28.1,<2",
     "python-dotenv>=1.0.0",
     "structlog>=26.1.0",
@@ -243,10 +242,6 @@ plugins = ["pydantic.mypy"]
 # subprocess/argparse boundary. Restricting ``files`` here makes the
 # bare ``mypy`` invocation in CI walk only ``src/``.
 files = ["src/"]
-
-[[tool.mypy.overrides]]
-module = ["docker", "docker.*"]
-ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["testcontainers.*"]

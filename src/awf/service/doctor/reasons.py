@@ -1108,6 +1108,16 @@ _REASON_TEXT: dict[str, _ReasonText] = {
         "awf service doctor",
         "docs/REASON_CATALOG.md#codex_auth_missing",
     ),
+    "CODEX_FILE_AUTH_EXPIRED": _ReasonText(
+        "The Codex access token in ~/.codex/auth.json expired.",
+        (
+            "Run `codex` once on the host, or `codex login` if that fails, "
+            "to refresh ~/.codex/auth.json before dispatching."
+        ),
+        "A workspace would inherit an expired Codex access token from the host file.",
+        "awf service doctor",
+        "docs/REASON_CATALOG.md#codex_file_auth_expired",
+    ),
     "CLAUDE_AUTH_MISSING": _ReasonText(
         "No Claude Code auth signal was visible.",
         "Mount ~/.claude or set ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or CLAUDE_CODE_OAUTH_TOKEN.",

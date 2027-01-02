@@ -74,6 +74,7 @@ from awf.runtime.pr_monitor_runner.provider_park_stranded_edits import (
     record_provider_park_stranded_edits_evidence,
 )
 from awf.runtime.pr_monitor_runner.recovery_payloads import _is_active_pr_monitor_recovery_operation
+from awf.runtime.pr_monitor_runner.reviewer_rereview_io import observe_reviewer_rereview
 from awf.runtime.pr_monitor_runner.thread_disposition import retire_reopened_dispositions
 from awf.runtime.pr_monitor_runner.thread_disposition_ack_check import (
     judge_pending_disposition_acks,
@@ -517,7 +518,19 @@ class PullRequestMonitorRunner(RunnerDelegatesMixin):
                     remote_push_url=remote_push_url,
                     monitor_log=monitor_log,
                 )
-                action = decide(status, state, self._config)
+                decision_status, rereview_until = await observe_reviewer_rereview(
+                    self,
+                    workspace_id=workspace_id,
+                    repo=repo,
+                    status=status,
+                    state=state,
+                    monitor_log=monitor_log,
+                )
+                if state.monitor_writes_suppressed:
+                    return
+                action = decide(
+                    decision_status, state, self._config, reviewer_rereview_until=rereview_until
+                )
                 sleeps_before_action = completed_positive_sleeps
                 state.waited_for_merge_queue = False
                 state.waited_for_human = False
@@ -528,7 +541,7 @@ class PullRequestMonitorRunner(RunnerDelegatesMixin):
                         repo_url=ws.repo_url,
                         repo=repo,
                         pr_number=pr_number,
-                        status=status,
+                        status=decision_status,
                         state=state,
                         base_branch=ws.branch_base,
                         remote_branch=remote_branch,

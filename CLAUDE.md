@@ -12,7 +12,7 @@ before cleanup. AWF owns lifecycle/policy; the agent owns code changes; profiles
 project-specific setup; GitHub stays the source of truth for PRs/checks.
 
 This repo is the **alpha local Core** (Python 3.12, FastAPI, SQLAlchemy 2.0 async, Pydantic v2,
-Alembic, Docker SDK, structlog). Hosted/GKE/multi-tenant layers are future work.
+Alembic, Docker CLI, structlog). Hosted/GKE/multi-tenant layers are future work.
 
 Read `AGENTS.md` first — it carries the binding engineering rules summarized below.
 `docs/CONCEPTS.md` is the authoritative architecture + glossary; `docs/awf_prd_v2.2.md` is the

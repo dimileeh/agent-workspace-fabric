@@ -59,6 +59,27 @@ def get_salvage_and_monitor_reasons(
 ) -> dict[str, _ReasonText]:
     """Return extra catalog reason text entries."""
     return {
+        "REVIEWER_REREVIEW_REQUESTED": reason_text_cls(
+            "AWF attempted a re-review comment for the reviewer on this PR head.",
+            "Wait for the reviewer check to complete again or for its deadline to pass.",
+            "The reviewer check failed before AWF resolved one of its review threads.",
+            "awf workspace events <workspace_id>",
+            reason_catalog_link("REVIEWER_REREVIEW_REQUESTED"),
+        ),
+        "REVIEWER_REREVIEW_WAIT_EXPIRED": reason_text_cls(
+            "The reviewer check did not complete again within the configured wait.",
+            "Inspect the reviewer check. AWF resumed its standard CI handling.",
+            "The deadline under monitor.reviewer_rereview_wait_seconds passed.",
+            "awf workspace events <workspace_id>",
+            reason_catalog_link("REVIEWER_REREVIEW_WAIT_EXPIRED"),
+        ),
+        "REVIEWER_REREVIEW_SEND_FAILED": reason_text_cls(
+            "The forge rejected the re-review comment. AWF resumed standard CI handling.",
+            "Check whether the monitor identity can comment on the pull request.",
+            "The forge returned a definitive error when AWF posted the configured request.",
+            "awf workspace events <workspace_id>",
+            reason_catalog_link("REVIEWER_REREVIEW_SEND_FAILED"),
+        ),
         "MONITOR_ACTION_MOOT_PR_TERMINAL": reason_text_cls(
             "The PR merged or closed while the monitor action was still running.",
             (

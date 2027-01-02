@@ -5,10 +5,21 @@ from datetime import UTC, datetime
 
 import pytest
 
+import awf.api.request_admission as request_admission
 from awf.db.repositories import WorkerHeartbeatRepository, WorkspaceRepository
 from awf.db.session import make_session_factory
 
 pytestmark = pytest.mark.usefixtures("mock_docker_cli_probe")
+
+_STABLE_REQUEST_ADMISSION_CLOCK = 1000.0
+
+
+def _install_stable_request_admission_limiter(state: object) -> None:
+    setattr(
+        state,
+        request_admission._LIMITER_STATE_KEY,  # noqa: SLF001
+        request_admission.RequestAdmissionLimiter(clock=lambda: _STABLE_REQUEST_ADMISSION_CLOCK),
+    )
 
 
 async def capable(engine):
@@ -106,6 +117,7 @@ async def test_diagnostic_uses_normal_create_admission_without_charging_replays(
     await capable(engine)
     monkeypatch.setenv("AWF_WORKSPACE_CREATE_RATE_LIMIT_COUNT", "1")
     get_settings.cache_clear()
+    _install_stable_request_admission_limiter(client._transport.app.state)  # noqa: SLF001
     body = {"agent": "codex", "provider": "ollama", "model": "candidate:cloud"}
     first = await client.post(
         "/v1/providers/connection-tests", json=body, headers={"Idempotency-Key": "limit-one"}

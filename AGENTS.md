@@ -93,6 +93,7 @@ Console:
 ```bash
 npm --prefix apps/console run lint
 npm --prefix apps/console run typecheck
+npm --prefix apps/console test
 npm --prefix apps/console run build
 npm --prefix apps/console run test:browser
 ```

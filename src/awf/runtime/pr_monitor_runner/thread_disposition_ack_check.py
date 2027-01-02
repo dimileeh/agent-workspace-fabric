@@ -32,10 +32,10 @@ import secrets
 import stat
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from awf.adapters.base import AgentRunError
-from awf.common.commands import CommandResult
+from awf.common.commands import AsyncCommandRunner, CommandResult
 from awf.common.compose_exec import ComposeExecCleanupError
 from awf.common.forge_errors import ForgeClientError
 from awf.common.forge_thread_audit import AuditedThreadComment
@@ -626,14 +626,15 @@ async def _run_git(
     self: Any, worktree: Path, pin: tuple[Path, Path] | None, *args: str
 ) -> CommandResult:
     """Run git in the worktree, through the pinned git dir and common dir if given."""
+    runner = cast(AsyncCommandRunner, self._deps.runner)
     result: CommandResult
     if pin is None:
-        result = await self._deps.runner.run(
+        result = await runner.run(
             git_worktree_command(worktree, *args), timeout_seconds=_PROBE_TIMEOUT_SECONDS
         )
     else:
         git_dir, common_dir = pin
-        result = await self._deps.runner.run(
+        result = await runner.run(
             git_pinned_worktree_command(git_dir, worktree, *args),
             cwd=str(worktree),
             env={**os.environ, "GIT_COMMON_DIR": str(common_dir)},

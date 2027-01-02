@@ -536,7 +536,9 @@ async def record_resolve_landed(
     even before a gate audit binds it (PRRT_kwDOSJAM6s6vZ4nJ). Saved narrowly like
     the posted reply, so a reload before the loop's own flush cannot lose it.
     """
-    record_item_disposition(state, replace(disposition, resolved=True))
+    record_item_disposition(
+        state, replace(disposition, resolved=True, resolved_at=self._deps.now().timestamp())
+    )
     await _persist_posted_disposition(
         self, workspace_id=workspace_id, state=state, item_id=disposition.item_id
     )

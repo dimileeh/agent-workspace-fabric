@@ -32,6 +32,7 @@ from awf.profiles.models import WorkspaceProfile
 from awf.runtime.logs import LogStore
 from awf.runtime.merge_coordinator import MergeCoordinator
 from awf.runtime.pr_monitor import MonitorConfig
+from awf.runtime.pr_monitor_models import default_reviewer_rereview_comments
 from awf.runtime.pr_monitor_runner import (
     MonitorRunnerConfig,
     PostMergeTargetReconciler,
@@ -57,6 +58,8 @@ def build_release_pr_monitor(
     pre_merge_settle_seconds: float = 90.0,
     non_check_reviewer_settle_seconds: float = 180.0,
     non_check_reviewer_logins: list[str] | tuple[str, ...] = ("greptile-apps",),
+    reviewer_rereview_comments: dict[str, str] | None = None,
+    reviewer_rereview_wait_seconds: float = 900.0,
     require_ci: bool = True,
     awaiting_required_checks_grace_seconds: float = 600.0,
     pr_head_sync_grace_seconds: float = 600.0,
@@ -92,6 +95,12 @@ def build_release_pr_monitor(
             pre_merge_settle_seconds=pre_merge_settle_seconds,
             non_check_reviewer_settle_seconds=non_check_reviewer_settle_seconds,
             non_check_reviewer_logins=tuple(non_check_reviewer_logins),
+            reviewer_rereview_comments=(
+                default_reviewer_rereview_comments()
+                if reviewer_rereview_comments is None
+                else dict(reviewer_rereview_comments)
+            ),
+            reviewer_rereview_wait_seconds=reviewer_rereview_wait_seconds,
             awaiting_required_checks_grace_seconds=awaiting_required_checks_grace_seconds,
             pr_head_sync_grace_seconds=pr_head_sync_grace_seconds,
         ),
@@ -128,6 +137,8 @@ def build_feature_pr_monitor(
     pre_merge_settle_seconds: float = 90.0,
     non_check_reviewer_settle_seconds: float = 180.0,
     non_check_reviewer_logins: list[str] | tuple[str, ...] = ("greptile-apps",),
+    reviewer_rereview_comments: dict[str, str] | None = None,
+    reviewer_rereview_wait_seconds: float = 900.0,
     require_ci: bool = True,
     awaiting_required_checks_grace_seconds: float = 600.0,
     pr_head_sync_grace_seconds: float = 600.0,
@@ -162,6 +173,12 @@ def build_feature_pr_monitor(
             pre_merge_settle_seconds=pre_merge_settle_seconds,
             non_check_reviewer_settle_seconds=non_check_reviewer_settle_seconds,
             non_check_reviewer_logins=tuple(non_check_reviewer_logins),
+            reviewer_rereview_comments=(
+                default_reviewer_rereview_comments()
+                if reviewer_rereview_comments is None
+                else dict(reviewer_rereview_comments)
+            ),
+            reviewer_rereview_wait_seconds=reviewer_rereview_wait_seconds,
             awaiting_required_checks_grace_seconds=awaiting_required_checks_grace_seconds,
             pr_head_sync_grace_seconds=pr_head_sync_grace_seconds,
         ),

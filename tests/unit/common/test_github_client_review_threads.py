@@ -582,3 +582,29 @@ async def test_unresolve_thread_raises_on_failure_without_retry(
     with pytest.raises(GitHubClientError):
         await GitHubClient(fake).unresolve_thread(thread_id="PRRT_test_a")
     assert len(fake.calls) == 1
+
+
+@pytest.mark.unit
+async def test_status_preserves_resolved_openers_and_latest_head_ref_event() -> None:
+    from datetime import UTC, datetime
+
+    from tests.unit.runtime._monitor_runner_fixtures import pr_payload, thread_node
+
+    thread = thread_node(tid="t-review", author="example-reviewer[bot]")
+    thread["isResolved"] = True
+    payload = json.loads(pr_payload(threads=[thread]))
+    pr = payload["data"]["repository"]["pullRequest"]
+    pr["headRefEvents"] = {"nodes": [{"createdAt": "2026-05-06T10:01:00Z"}]}
+    pr["commits"]["nodes"][0]["commit"]["oid"] = "checked-head"
+    cmd = FakeCommandRunner()
+    cmd.queue_result(stdout=json.dumps(payload))
+
+    status = await GitHubClient(cmd).fetch_pr_status(
+        repo=RepoRef(owner="o", name="r"), pr_number=42, base_behind_count=0
+    )
+
+    assert status.unresolved_inline_threads == ()
+    assert status.resolved_thread_authors == (("t-review", "example-reviewer[bot]"),)
+    assert status.checks_head_sha == "checked-head"
+    assert status.head_ref_events_known
+    assert status.latest_head_ref_event_at == datetime(2026, 5, 6, 10, 1, tzinfo=UTC)

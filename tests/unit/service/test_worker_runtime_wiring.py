@@ -1257,11 +1257,11 @@ def test_pr_monitor_factory_selection_depends_only_on_auto_merge(
     forge_client = _RecordingForgeClient()
 
     def _build_feature(**_kwargs: object) -> object:
-        created["selected"] = "feature"
+        created.update(selected="feature", monitor_kwargs=_kwargs)
         return object()
 
     def _build_release(**_kwargs: object) -> object:
-        created["selected"] = "release"
+        created.update(selected="release", monitor_kwargs=_kwargs)
         return object()
 
     _stub_worker_runtime_dependencies(
@@ -1276,9 +1276,18 @@ def test_pr_monitor_factory_selection_depends_only_on_auto_merge(
     worker_mod.build_worker_runtime(_settings(tmp_path))
     factory = created["executor_monitor_factory"]
 
+    comments = {"reviewer": "@reviewer review"} if auto_merge else {}
     factory(
         object(),
-        WorkspaceProfile(name="default"),
+        WorkspaceProfile.model_validate(
+            {
+                "name": "default",
+                "monitor": {
+                    "reviewer_rereview_comments": comments,
+                    "reviewer_rereview_wait_seconds": 19,
+                },
+            }
+        ),
         SimpleNamespace(
             auto_merge=auto_merge,
             initial_review_grace_period_seconds=None,
@@ -1288,6 +1297,9 @@ def test_pr_monitor_factory_selection_depends_only_on_auto_merge(
     )
 
     assert created["selected"] == ("feature" if auto_merge else "release")
+
+    assert created["monitor_kwargs"]["reviewer_rereview_comments"] == comments
+    assert created["monitor_kwargs"]["reviewer_rereview_wait_seconds"] == 19
 
 
 @pytest.mark.unit

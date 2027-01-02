@@ -219,9 +219,14 @@ class SubprocessRun(Protocol):
 class AsyncCommandResultLike(Protocol):
     """Minimal async subprocess result surface used by orphan-resource scans."""
 
-    returncode: int
-    stdout: str
-    stderr: str
+    @property
+    def returncode(self) -> int: ...  # pragma: no cover - Protocol declaration only.
+
+    @property
+    def stdout(self) -> str: ...  # pragma: no cover - Protocol declaration only.
+
+    @property
+    def stderr(self) -> str: ...  # pragma: no cover - Protocol declaration only.
 
 
 class AsyncCommandRunnerLike(Protocol):
@@ -234,7 +239,7 @@ class AsyncCommandRunnerLike(Protocol):
         input_bytes: bytes | None = None,
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
-    ) -> Any:
+    ) -> AsyncCommandResultLike:
         """Run a subprocess asynchronously and return a completed-process-like result."""
         ...
 

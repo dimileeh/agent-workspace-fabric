@@ -12,6 +12,7 @@ file stays under the maintainability line budget.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
@@ -101,7 +102,9 @@ class WaitForCI:
         "pr_head_not_synchronized",
         "actions_runs_pending",
         "actions_runs_unknown",
+        "reviewer_rereview",
     ] = "pending_checks"
+    wait_until: datetime | None = None
 
 
 @dataclass(frozen=True)

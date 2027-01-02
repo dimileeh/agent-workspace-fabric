@@ -593,8 +593,8 @@ def _orchestrate_agent_provider(
             # or the prior entry is file-backed (``source="file"``), which holds
             # no storable ref — its readiness lives entirely in the mounted auth
             # files (e.g. Codex in ~/.codex, Claude in ~/.claude) that the
-            # readiness probe already treats as ready and that ``awf start``
-            # mounts per workspace. Those files are cheap to re-probe, so probe
+            # readiness probe can inspect and that ``awf start`` mounts per
+            # workspace. Those files are cheap to re-probe, so probe
             # before reporting: a targeted recheck such as
             # ``awf setup --provider codex`` after the operator deletes
             # ~/.codex/auth.json must degrade a stale ``ready`` file entry rather
@@ -646,6 +646,7 @@ def _orchestrate_agent_provider(
         http_get=http_get,
     )
     ok = readiness.get("ok") is True
+    reason = readiness.get("reason")
     ref_status = "ready" if ok else "unavailable"
     provider_config = ProviderConfig(
         **ref.to_provider_config_fields(status=ref_status),
@@ -654,7 +655,7 @@ def _orchestrate_agent_provider(
     if ok:
         result = _ready_result(
             spec,
-            reason_code=str(readiness.get("reason") or "PROVIDER_READY"),
+            reason_code=str(reason or "PROVIDER_READY"),
             summary=str(readiness.get("message") or "Provider authentication is ready."),
             provider_config=provider_config,
             rechecked=True,
@@ -663,7 +664,9 @@ def _orchestrate_agent_provider(
         result = ProviderSetupResult(
             name=spec.name,
             status="unavailable",
-            reason_code=PROVIDER_SETUP_AUTH_INVALID,
+            reason_code=(
+                reason if reason == "CODEX_FILE_AUTH_EXPIRED" else PROVIDER_SETUP_AUTH_INVALID
+            ),
             summary=str(readiness.get("message") or "Provider authentication is not usable."),
             backend=provider_config.backend,
             credential_ref=provider_config.credential_ref,
@@ -694,12 +697,9 @@ def _orchestrate_file_backed_provider(
     ready, persist a ref-less ``ready`` file config so ``awf setup`` agrees with
     runtime instead of falsely prompting for input.
 
-    When the probe fails and a prior file-backed entry was persisted ready, the
-    mounted auth has gone (e.g. the operator deleted ~/.codex/auth.json before a
-    targeted ``awf setup --provider codex`` recheck). Degrade and re-persist that
-    entry as ``unavailable`` so the stored config cannot linger as ready while
-    the summary reports it unusable; with no prior entry, fall back to the
-    not_configured result.
+    Persist a ref-less ``unavailable`` file config when Codex auth has expired.
+    When mounted auth is missing, degrade any prior file-backed entry to
+    ``unavailable`` or fall back to the not_configured result for a new provider.
     """
     readiness_provider = spec.readiness_provider
     if readiness_provider is None:  # pragma: no cover - registry guarantees a mapping.
@@ -712,6 +712,18 @@ def _orchestrate_file_backed_provider(
         http_get=http_get,
     )
     if readiness.get("ok") is not True:
+        if readiness.get("reason") == "CODEX_FILE_AUTH_EXPIRED":
+            return (
+                ProviderSetupResult(
+                    name=spec.name,
+                    status="unavailable",
+                    reason_code="CODEX_FILE_AUTH_EXPIRED",
+                    summary=str(readiness["message"]),
+                    configured=True,
+                    rechecked=True,
+                ),
+                ProviderConfig(status="unavailable", source="file"),
+            )
         if existing is not None:
             degraded = existing.model_copy(update={"status": "unavailable"})
             return (

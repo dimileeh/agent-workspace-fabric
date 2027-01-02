@@ -579,6 +579,8 @@ def build_worker_runtime(
                 profile.monitor.non_check_reviewer_settle_seconds
             ),
             "non_check_reviewer_logins": profile.monitor.non_check_reviewer_logins,
+            "reviewer_rereview_comments": profile.monitor.reviewer_rereview_comments,
+            "reviewer_rereview_wait_seconds": profile.monitor.reviewer_rereview_wait_seconds,
             "require_ci": profile.monitor.require_ci,
             "awaiting_required_checks_grace_seconds": (
                 profile.monitor.awaiting_required_checks_grace_seconds

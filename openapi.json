@@ -5390,6 +5390,22 @@
             "default": true,
             "title": "Require Ci",
             "type": "boolean"
+          },
+          "reviewer_rereview_comments": {
+            "additionalProperties": {
+              "maxLength": 4096,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "maxProperties": 64,
+            "title": "Reviewer Rereview Comments",
+            "type": "object"
+          },
+          "reviewer_rereview_wait_seconds": {
+            "default": 900.0,
+            "maximum": 86400.0,
+            "title": "Reviewer Rereview Wait Seconds",
+            "type": "number"
           }
         },
         "title": "ProfileMonitor",

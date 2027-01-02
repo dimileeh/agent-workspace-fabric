@@ -12,9 +12,13 @@ imported at module end to mirror the established late-binding import ordering.
 
 from __future__ import annotations
 
+import base64
+import json
 import subprocess
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
+from time import time
 from typing import Any
 
 from awf.node.auth_mounts import (
@@ -183,6 +187,40 @@ def _check_github(
     )
 
 
+def _expired_codex_access_token_at(auth_path: Path) -> datetime | None:
+    """Read the local expiry claim as a readiness hint without verifying the JWT."""
+    try:
+        auth = json.loads(auth_path.read_text(encoding="utf-8"))
+        if not isinstance(auth, dict):
+            return None
+        api_key = auth.get("OPENAI_API_KEY")
+        if isinstance(api_key, str) and api_key:
+            return None
+        tokens = auth.get("tokens")
+        if not isinstance(tokens, dict):
+            return None
+        access_token = tokens.get("access_token")
+        if not isinstance(access_token, str):
+            return None
+        segments = access_token.split(".", maxsplit=3)
+        if len(segments) != 3 or not all(segments):
+            return None
+        payload = segments[1]
+        padded = payload + "=" * (-len(payload) % 4)
+        claims = json.loads(base64.b64decode(padded, altchars=b"-_", validate=True).decode("utf-8"))
+        if not isinstance(claims, dict):
+            return None
+        exp = claims.get("exp")
+        if not isinstance(exp, (int, float)) or isinstance(exp, bool):
+            return None
+        expiry = datetime.fromtimestamp(exp, tz=UTC)
+    except (OSError, ValueError, OverflowError, RecursionError):
+        # Parser errors can contain credential material. Keep the presence signal only.
+        return None
+
+    return expiry if exp <= time() else None
+
+
 def _check_codex(
     *,
     environ: Mapping[str, str],
@@ -192,12 +230,30 @@ def _check_codex(
 ) -> dict[str, Any]:
     file_sources = _codex_file_sources(host_home)
     if file_sources:
+        signals = [source["signal"] for source in file_sources]
+        expiry = (
+            _expired_codex_access_token_at(host_home / ".codex" / "auth.json")
+            if "~/.codex/auth.json" in signals
+            else None
+        )
+        reason = "CODEX_FILE_AUTH_PRESENT"
+        message = "Codex auth files are visible for per-workspace isolated copies."
+        action = None
+        if expiry is not None:
+            reason = "CODEX_FILE_AUTH_EXPIRED"
+            expired_at = expiry.isoformat().replace("+00:00", "Z")
+            message = f"The Codex access token in ~/.codex/auth.json expired at {expired_at}."
+            action = (
+                "Run `codex` once on the host, or `codex login` if that fails, "
+                "to refresh ~/.codex/auth.json before dispatching."
+            )
         return _provider_result(
-            ok=True,
+            ok=expiry is None,
             strict=strict,
-            reason="CODEX_FILE_AUTH_PRESENT",
-            message="Codex auth files are visible for per-workspace isolated copies.",
-            signals=[source["signal"] for source in file_sources],
+            reason=reason,
+            message=message,
+            action=action,
+            signals=signals,
             secrets=secrets,
             credential_sources=file_sources,
             credential_scope="isolated_workspace",

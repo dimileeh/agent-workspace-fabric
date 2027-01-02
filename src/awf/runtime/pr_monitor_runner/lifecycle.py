@@ -43,6 +43,7 @@ from awf.node.auth_mounts import (
 )
 from awf.node.compose_manager import ComposeManager
 from awf.runtime.inspection import command_environment
+from awf.runtime.monitor_state_keys import _REVIEWER_REREVIEW_KEY_PREFIX
 from awf.runtime.operator_hints import (
     OPERATOR_HINT_PROCESSED_KEY_PREFIX,
     OPERATOR_HINT_STATE_KEY,
@@ -475,6 +476,18 @@ def _apply_monitor_state(ws: Workspace, state: MonitorState) -> set[str]:
             state.sync_base_no_progress_signature
         )
         threads_addressed[_SYNC_BASE_NO_PROGRESS_COUNT_KEY] = str(state.sync_base_no_progress_count)
+    # Reservations and their events are written separately under the owner
+    # fence. A wider state flush can carry an older view of those records.
+    threads_addressed = {
+        key: value
+        for key, value in threads_addressed.items()
+        if not key.startswith(_REVIEWER_REREVIEW_KEY_PREFIX)
+    }
+    threads_addressed.update(
+        (key, value)
+        for key, value in db_threads_addressed.items()
+        if key.startswith(_REVIEWER_REREVIEW_KEY_PREFIX)
+    )
     ws.monitor_iter_count = state.iter_count
     ws.monitor_threads_addressed = threads_addressed
     if state.last_push_sha is not None:

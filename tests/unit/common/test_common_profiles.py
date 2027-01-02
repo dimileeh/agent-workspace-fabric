@@ -135,6 +135,14 @@ def test_format_safe_validation_message_unknown_error_type() -> None:
             ("monitor", "auto_merge", "by_base_branch", "command"),
             "monitor.auto_merge.by_base_branch.<key>",
         ),
+        (
+            ("monitor", "reviewer_rereview_comments", "name"),
+            "monitor.reviewer_rereview_comments.<key>",
+        ),
+        (
+            ("monitor", "reviewer_rereview_wait_seconds"),
+            "monitor.reviewer_rereview_wait_seconds",
+        ),
         # Dynamic service names or unallowlisted field segments
         (("services", "my-custom-service", "image"), "services.<key>.image"),
         (

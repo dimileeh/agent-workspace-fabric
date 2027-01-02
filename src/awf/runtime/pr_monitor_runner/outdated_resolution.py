@@ -920,6 +920,12 @@ async def _resolve_addressed_outdated_threads(
         return status
     filtered = replace(
         status,
+        resolved_thread_authors=status.resolved_thread_authors
+        + tuple(
+            (t.thread_id, t.author)
+            for t in status.outdated_unresolved_inline_threads
+            if t.thread_id in resolved_ids and t.author is not None
+        ),
         outdated_unresolved_inline_threads=tuple(
             t for t in status.outdated_unresolved_inline_threads if t.thread_id not in resolved_ids
         ),

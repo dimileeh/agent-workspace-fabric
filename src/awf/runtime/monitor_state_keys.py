@@ -392,3 +392,11 @@ def _with_settled_disposition_baseline(
     resolution blocks from the first audit on. An existing record is kept.
     """
     return {_REVIEW_THREAD_DISPOSITION_BASELINE_STATE_KEY: "[]", **(threads_addressed or {})}
+
+
+_REVIEWER_REREVIEW_KEY_PREFIX = "__awf_reviewer_rereview__:"
+
+
+def _reviewer_rereview_key(*, pr_number: int, head_sha: str, reviewer: str) -> str:
+    """Durable reservation for one request by reviewer, pull request, and head."""
+    return f"{_REVIEWER_REREVIEW_KEY_PREFIX}{pr_number}:{head_sha}:{reviewer}"
