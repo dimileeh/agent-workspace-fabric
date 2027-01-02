@@ -76,14 +76,17 @@ class _FenceThenBlockProvisioner:
     async def provision_claimed(
         self, workspace_id: str, execution_claim_epoch: int | None = None
     ) -> None:
-        async with self._session_factory() as session:
-            ws = await WorkspaceRepository(session).get(workspace_id)
-            assert ws is not None
-            ws.execution_claim_epoch = ws.execution_claim_epoch + 1
-            ws.execution_claimed_by = "control-worker-newer"
-            await session.commit()
-        self.started.set()
+        # The heartbeat can fence us as soon as the epoch bump is committed
+        # server-side, while this task is still awaiting the commit ack or the
+        # session close, so record the cancel wherever it lands after the write.
         try:
+            async with self._session_factory() as session:
+                ws = await WorkspaceRepository(session).get(workspace_id)
+                assert ws is not None
+                ws.execution_claim_epoch = ws.execution_claim_epoch + 1
+                ws.execution_claimed_by = "control-worker-newer"
+                await session.commit()
+            self.started.set()
             await asyncio.Event().wait()
         except asyncio.CancelledError:
             self.cancelled = True
